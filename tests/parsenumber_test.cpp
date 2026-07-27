@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// This file has been modified by Huawei authors.
+// Modifications are Copyright (c) 2026 Huawei Technologies Co., Ltd.
+
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -106,6 +109,9 @@ void TestParseInval(size_t off, const std::string& input) {
 TEST(ParserTest, ParseNumber) {
   TestParseUnsigned(0ULL, "0");
   TestParseUnsigned(123ULL, "123");
+  TestParseUnsigned(123456789ULL, "123456789");
+  TestParseUnsigned(1234567890ULL, "1234567890");
+  TestParseUnsigned(12345678901ULL, "12345678901");
   TestParseUnsigned(9223372036854775807ULL,
                     "9223372036854775807");  // LLONG_MAX
   TestParseUnsigned(18446744073709551615ULL,
@@ -207,6 +213,35 @@ TEST(ParserTest, AllowUnescapedControlChars) {
     ASSERT_EQ(sv.size(), 1U);
     EXPECT_EQ(sv[0], '\t');
   }
+}
+
+TEST(ParserTest, PreservesLongStringWithUnescapedControlChar) {
+  for (size_t prefix_size : {64u, 96u}) {
+    SCOPED_TRACE(prefix_size);
+    const std::string prefix(prefix_size, 'a');
+    const std::string input = "\"" + prefix + "name\tvalue\\nend\"";
+    const std::string expected = prefix + "name\tvalue\nend";
+
+    Document doc;
+    doc.Parse<ParseFlags::kParseAllowUnescapedControlChars>(input.data(),
+                                                            input.size());
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.IsString());
+    EXPECT_EQ(expected, doc.GetStringView());
+  }
+}
+
+TEST(ParserTest, RejectsControlCharacterAfterBackslash) {
+  std::string s;
+  s.push_back('"');
+  s.push_back('\\');
+  s.push_back('\x01');
+  s.push_back('"');
+
+  Document doc;
+  doc.Parse<ParseFlags::kParseAllowUnescapedControlChars>(s.data(), s.size());
+  EXPECT_TRUE(doc.HasParseError());
+  EXPECT_EQ(doc.GetParseError(), kParseErrorEscapedFormat);
 }
 
 void ParseFloatInFiles() {
