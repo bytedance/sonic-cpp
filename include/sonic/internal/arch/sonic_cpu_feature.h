@@ -45,6 +45,9 @@
 #if defined(__ARM_FEATURE_SVE2) && (__ARM_FEATURE_SVE_BITS == 128)
 #define SONIC_HAVE_SVE2_128
 #endif
+#if defined(__ARM_FEATURE_SVE2) && (__ARM_FEATURE_SVE_BITS == 256)
+#define SONIC_HAVE_SVE2_256
+#endif
 #elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64)
 #define SONIC_IS_RISCV 1
 #if defined(__riscv_zbb)
