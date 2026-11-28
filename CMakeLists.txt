@@ -11,7 +11,12 @@ option(BUILD_UNITTEST "Build unittest." ON)
 option(BUILD_FUZZ "Build fuzz." OFF)
 option(BUILD_BENCH "Build benchmark." OFF)
 option(ENABLE_SVE2_128 "Build for Arm SVE2 with 128 bit vector size" OFF)
+option(ENABLE_SVE2_256 "Build for Arm SVE2 with 256 bit vector size" OFF)
 option(ENABLE_RISCV_ZBB "Enable RISC-V Zbb extension for bit manipulation optimizations" OFF)
+
+if(ENABLE_SVE2_128 AND ENABLE_SVE2_256)
+  message(FATAL_ERROR "ENABLE_SVE2_128 and ENABLE_SVE2_256 are mutually exclusive")
+endif()
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(BUILD_UNITTEST)
