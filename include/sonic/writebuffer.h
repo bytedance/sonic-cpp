@@ -21,6 +21,10 @@
 #include "sonic/internal/stack.h"
 #include "sonic/string_view.h"
 
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+#define SONIC_HAS_WRITEBUFFER_RELEASE_BUFFER 1
+#endif
+
 namespace sonic_json {
 
 class WriteBuffer {
@@ -58,6 +62,13 @@ class WriteBuffer {
   sonic_force_inline size_t Size() const { return stack_.Size(); }
   sonic_force_inline size_t Capacity() const { return stack_.Capacity(); }
   sonic_force_inline bool Empty() const { return stack_.Empty(); }
+
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+  // Transfer the allocation to the caller, who must std::free it. Capture
+  // Size() first to get the byte count. The buffer is empty and reusable
+  // afterwards.
+  char* ReleaseBuffer() noexcept { return stack_.ReleaseBuffer(); }
+#endif
 
   /**
    * @brief Increase the capacity of buffer if new_cap is greater than the
@@ -138,6 +149,13 @@ class WriteBuffer {
    * remained capacity in the buffer. Otherwise, do nothing.
    */
   sonic_force_inline char* Grow(size_t cnt) { return stack_.Grow(cnt); }
+
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+  // Returns nullptr on allocation failure, preserving the current contents.
+  sonic_force_inline char* GrowForString(size_t cnt) {
+    return stack_.GrowForString(cnt);
+  }
+#endif
 
   /**
    * @brief Get the end of the buffer.

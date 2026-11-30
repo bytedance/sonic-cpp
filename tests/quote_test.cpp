@@ -31,13 +31,12 @@ typedef struct quoteTests {
   std::string expect;
 } quoteTests;
 
+template <SerializeFlags flags = SerializeFlags::kSerializeDefault>
 void TestQuote(const std::string& input, const std::string& expect) {
   size_t n = input.size();
   auto buf = std::unique_ptr<char[]>(new char[(n + 2) * 6 + 32]);
-  char* end =
-      Quote<SerializeFlags::kSerializeDefault>(input.data(), n, buf.get());
-  *end = '\0';
-  EXPECT_STREQ(buf.get(), expect.data());
+  char* end = Quote<flags>(input.data(), n, buf.get());
+  EXPECT_EQ(std::string(buf.get(), end), expect);
 }
 
 void TestQuoteEscapeEmoji(const char* input, size_t n,
@@ -85,6 +84,36 @@ TEST(Quote, EscapeEmojiStopsAtEndOfInvalidTail) {
   const char expect[] = {'"', '\xfe', '\xff', '\xff', '"'};
   TestQuoteEscapeEmoji(input, sizeof(input),
                        std::string(expect, sizeof(expect)));
+}
+
+TEST(Quote, SimpleEscapesAcrossGroupsAndBlocks) {
+  for (unsigned mask = 0; mask < 256; ++mask) {
+    SCOPED_TRACE(mask);
+    std::string input;
+    std::string expect = "\"";
+    for (unsigned i = 0; i < 65; ++i) {
+      char c = static_cast<char>('a' + i % 26);
+      if ((mask >> (i % 8)) & 1u) {
+        c = i % 2 == 0 ? '"' : '\\';
+        expect += '\\';
+      }
+      input += c;
+      expect += c;
+    }
+    TestQuote(input, expect + '"');
+  }
+}
+
+TEST(Quote, MixedEscapesAcrossBlockBoundary) {
+  const std::string prefix(28, 'x');
+  const std::string suffix(39, '\\');
+  const std::string input = prefix + "\"\\\xF0\x9F\x98\x80\x1A" + suffix;
+  const std::string quoted_prefix = '"' + prefix + "\\\"\\\\";
+  const std::string quoted_suffix = std::string(suffix.size() * 2, '\\') + '"';
+  TestQuote(input, quoted_prefix + "\xF0\x9F\x98\x80\\u001a" + quoted_suffix);
+  TestQuote<SerializeFlags::kSerializeEscapeEmoji |
+            SerializeFlags::kSerializeUnicodeEscapeUppercase>(
+      input, quoted_prefix + "\\uD83D\\uDE00\\u001A" + quoted_suffix);
 }
 
 }  // namespace
