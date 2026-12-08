@@ -90,9 +90,17 @@ sonic_force_inline int SkipString(const uint8_t *data, size_t &pos,
     if (bs_bits) {
       ret = kEscaped;
       pos += ((TrailingZeroes(bs_bits) >> 2) + 2);
+      if (pos >= len) {
+        pos = len;
+        return kUnclosed;
+      }
       while (pos < len) {
         if (data[pos] == '\\') {
           pos += 2;
+          if (pos >= len) {
+            pos = len;
+            return kUnclosed;
+          }
         } else {
           break;
         }
@@ -151,6 +159,9 @@ sonic_force_inline bool skip_container(const uint8_t *data, size_t &pos,
     SKIP_LOOP();
     pos += 64;
   }
+  if (pos >= len) {
+    return false;
+  }
   uint8_t buf[64] = {0};
   std::memcpy(buf, data + pos, len - pos);
   p = buf;
@@ -161,6 +172,9 @@ sonic_force_inline bool skip_container(const uint8_t *data, size_t &pos,
 
 sonic_force_inline uint8_t skip_space_safe(const uint8_t *data, size_t &pos,
                                            size_t len, size_t &, uint64_t &) {
+  if (pos >= len) {
+    return 0;
+  }
   while (pos < len && IsSpace(data[pos++]))
     ;
   // if not found, still return the space chars

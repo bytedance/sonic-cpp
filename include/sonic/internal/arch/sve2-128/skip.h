@@ -149,6 +149,9 @@ sonic_force_inline bool skip_container_sve(const uint8_t *data, size_t &pos,
     }
     pos += 64;
   }
+  if (pos >= len) {
+    return false;
+  }
   uint8_t buf[64] = {0};
   std::memcpy(buf, data + pos, len - pos);
   p = buf;

@@ -702,6 +702,18 @@ TEST(JsonPath, JsonInfiniteLoop3) {
   EXPECT_EQ(std::get<0>(got), "");
 }
 
+TEST(JsonPath, SkipSpaceEof66) {
+  // 66 bytes of pure whitespace let the SIMD skip_space path advance `pos` to
+  // exactly `len` before falling through to `tail`. Regression test for the
+  // x86 skip_space_safe fix: `pos >= len` must be checked at the entry, not in
+  // `tail`, otherwise the trailing space is lost and EOF is not reported.
+  std::string json(66, ' ');
+  auto got =
+      GetByJsonPathOnDemand<SerializeFlags::kSerializeUnicodeEscapeUppercase>(
+          json, "$.a");
+  EXPECT_EQ(std::get<1>(got), kParseErrorEof);
+}
+
 TEST(JsonPath, NestedContainersDesynchronization) {
   // Test for getJsonPath fallthrough handler consuming arrays/objects properly.
   // We want to ensure that parsing doesn't desynchronize when a key path
