@@ -40,6 +40,66 @@ void TestGetOnDemandFailed(StringView json, const JsonPointer& path,
   EXPECT_EQ(target, "");
 }
 
+TEST(Skip, ContainerTailBoundaries) {
+  for (char left : {'{', '['}) {
+    const char right = left == '{' ? '}' : ']';
+    for (size_t padding : {0u, 1u, 63u, 64u, 65u, 127u, 128u}) {
+      SCOPED_TRACE(padding);
+      SCOPED_TRACE(left);
+      std::string json(1, left);
+      json.append(padding, ' ');
+      json += left == '{' ? R"("v":{"s":"[}]\"{}"})" : R"({"s":"[}]\"{}"})";
+      json += right;
+      const size_t end = json.size();
+      json += "suffix";
+      size_t pos = 1;
+      EXPECT_TRUE(
+          internal::SkipContainer(reinterpret_cast<const uint8_t*>(json.data()),
+                                  pos, json.size(), left, right));
+      EXPECT_EQ(pos, end);
+
+      std::string truncated(1, left);
+      truncated.append(padding, ' ');
+      pos = 1;
+      EXPECT_FALSE(internal::SkipContainer(
+          reinterpret_cast<const uint8_t*>(truncated.data()), pos,
+          truncated.size(), left, right));
+      EXPECT_LE(pos, truncated.size());
+    }
+  }
+}
+
+TEST(Skip, ConsecutiveEscapesAcrossBlocks) {
+  for (size_t prefix : {0u, 14u, 15u, 16u, 30u, 31u, 32u, 63u}) {
+    for (size_t escapes : {1u, 2u, 3u, 4u, 5u, 32u, 33u}) {
+      SCOPED_TRACE(prefix);
+      SCOPED_TRACE(escapes);
+      std::string truncated(prefix, 'x');
+      truncated.append(escapes, '\\');
+      size_t pos = 0;
+      EXPECT_EQ(internal::SkipString(
+                    reinterpret_cast<const uint8_t*>(truncated.data()), pos,
+                    truncated.size()),
+                0);
+      EXPECT_LE(pos, truncated.size());
+
+      std::string closed = truncated;
+      if (escapes % 2 != 0) {
+        closed += '"';
+      }
+      closed += '"';
+      const size_t end = closed.size();
+      closed += "suffix";
+      pos = 0;
+      EXPECT_EQ(
+          internal::SkipString(reinterpret_cast<const uint8_t*>(closed.data()),
+                               pos, closed.size()),
+          2);
+      EXPECT_EQ(pos, end);
+    }
+  }
+}
+
 TEST(GetOnDemand, SuccessBasic) {
   TestGetOnDemand("{}", {}, "{}");
   TestGetOnDemand("1", {}, "1");

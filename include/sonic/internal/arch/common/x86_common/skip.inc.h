@@ -153,11 +153,10 @@ sonic_force_inline bool SkipContainer(const uint8_t *data, size_t &pos,
     SKIP_LOOP();
     pos += 64;
   }
-  if (pos >= len) {
+  uint8_t buf[64];
+  if (!common::CopyContainerTail(data, pos, len, buf)) {
     return false;
   }
-  uint8_t buf[64] = {0};
-  std::memcpy(buf, data + pos, len - pos);
   p = buf;
   SKIP_LOOP();
 #undef SKIP_LOOP
