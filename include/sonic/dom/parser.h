@@ -708,7 +708,7 @@ class Parser {
   }
 
   template <typename SAX>
-  void parsePrimitives(SAX &sax) {
+  sonic_force_inline void parsePrimitives(SAX &sax) {
     bool ok = true;
     switch (json_buf_[pos_ - 1]) {
       case '0':
