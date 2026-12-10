@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+#include <random>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "gtest/gtest.h"
 #include "sonic/sonic.h"
 
@@ -173,6 +179,79 @@ TEST(ParseSchema, ParseOverflowNumAsNumStr) {
   EXPECT_FALSE(doc.HasParseError());
   EXPECT_TRUE(doc["val"].IsStringNumber());
   EXPECT_EQ(doc["val"].GetStringView(), "18446744073709551616");
+}
+
+TEST(ParseSchema, LeafObjectAndArrayStackBalance) {
+  TestSuccess(
+      R"({"a":{},"b":{"k1":{},"k2":{},"k3":{}},"c":{}})",
+      R"({"a":{"x":1},"b":{"k1":{"p":1},"k2":{"q":2},"k3":{"r":3}},"c":{"y":4}})",
+      R"({"a":{"x":1},"b":{"k1":{"p":1},"k2":{"q":2},"k3":{"r":3}},"c":{"y":4}})");
+  TestSuccess(R"({"arr":[],"tail":0})",
+              R"({"arr":[{"a":1},{"b":{"c":2}}],"tail":9})",
+              R"({"arr":[{"a":1},{"b":{"c":2}}],"tail":9})");
+  TestSuccess(R"({})", R"([{"x":1},{"y":2}])", R"([{"x":1},{"y":2}])");
+}
+
+TEST(ParseSchema, DuplicateKeysDoNotSkipLaterSchemaKeys) {
+  TestSuccess(R"({"a": 0, "b": 0})", R"({"a": 1, "a": 2, "b": 3})",
+              R"({"a": 2, "b": 3})");
+  TestSuccess(R"({"a": 0, "b": 0})", R"({"a": 1, "b": 2, "a": 3})",
+              R"({"a": 1, "b": 2})");
+  TestSuccess(R"({"a": {"x": 0, "y": 0}, "b": 0})",
+              R"({"a": {"x": 1, "x": 2, "y": 3}, "a": {"x": 4}, "b": 5})",
+              R"({"a": {"x": 4, "y": 3}, "b": 5})");
+
+  // Schema object with >64 keys degrades cleanly without bitmask shift UB.
+  std::string wide_schema = "{";
+  std::string wide_json = "{";
+  std::string wide_expect = "{";
+  for (int i = 0; i < 66; ++i) {
+    if (i > 0) {
+      wide_schema += ",";
+      wide_json += ",";
+      wide_expect += ",";
+    }
+    std::string k = "\"k" + std::to_string(i) + "\"";
+    wide_schema += k + ":0";
+    wide_json += k + ":" + std::to_string(i + 1);
+    wide_expect += k + ":" + std::to_string(i + 1);
+  }
+  wide_json += ",\"extra\":999}";
+  wide_schema += "}";
+  wide_expect += "}";
+  TestSuccess(wide_schema, wide_json, wide_expect);
+}
+
+TEST(ParseSchema, RepeatedParseSchemaWithSimpleAllocatorNoLeakOrUaf) {
+  using SimpleDoc = GenericDocument<DNode<SimpleAllocator>>;
+  SimpleDoc doc;
+  doc.Parse(R"({"a": {}, "b": 0})");
+  ASSERT_FALSE(doc.HasParseError());
+
+  doc.ParseSchema(R"({"a": {"msg": "keep_alive_string"}, "b": 1})");
+  ASSERT_FALSE(doc.HasParseError());
+
+  doc.ParseSchema(R"({"b": 2})");
+  ASSERT_FALSE(doc.HasParseError());
+
+  EXPECT_EQ(doc["a"]["msg"].GetStringView(), "keep_alive_string");
+  EXPECT_EQ(doc["b"].GetInt64(), 2);
+
+  SimpleDoc moved(std::move(doc));
+  EXPECT_EQ(moved["a"]["msg"].GetStringView(), "keep_alive_string");
+  EXPECT_EQ(moved["b"].GetInt64(), 2);
+
+  SimpleDoc overwrite_doc;
+  overwrite_doc.Parse(R"({"s": "allocated", "o": {"k": "v"}, "arr": [1, 2]})");
+  ASSERT_FALSE(overwrite_doc.HasParseError());
+  overwrite_doc.ParseSchema(R"({"s": "replaced"})");
+  ASSERT_FALSE(overwrite_doc.HasParseError());
+  overwrite_doc.ParseSchema(
+      R"({"s": {"nested": 1}, "o": [3, 4], "arr": {"x": 5}})");
+  ASSERT_FALSE(overwrite_doc.HasParseError());
+  EXPECT_EQ(overwrite_doc["s"]["nested"].GetInt64(), 1);
+  EXPECT_EQ(overwrite_doc["o"][0].GetInt64(), 3);
+  EXPECT_EQ(overwrite_doc["arr"]["x"].GetInt64(), 5);
 }
 
 }  // namespace

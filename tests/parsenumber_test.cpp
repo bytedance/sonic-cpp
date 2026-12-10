@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -458,6 +459,46 @@ TEST(ParserTest, ParseStringNumber_Uint64OverflowBecomesNumStr) {
   EXPECT_TRUE(doc.IsStringNumber()) << input;
   EXPECT_EQ(input, doc.GetStringView()) << input;
   EXPECT_EQ(input, doc.Dump()) << input;
+}
+
+TEST(ParserTest, LongMantissaAndExponentExactRounding) {
+  auto check_bits = [](const std::string& num) {
+    Document doc;
+    doc.Parse(num);
+    ASSERT_FALSE(doc.HasParseError()) << "failed to parse: " << num;
+    ASSERT_TRUE(doc.IsDouble()) << "expected double for: " << num;
+
+    char* end = nullptr;
+    double ref = std::strtod(num.c_str(), &end);
+    ASSERT_EQ(end, num.c_str() + num.size());
+
+    double got = doc.GetDouble();
+    uint64_t got_bits = 0;
+    uint64_t ref_bits = 0;
+    std::memcpy(&got_bits, &got, sizeof(got_bits));
+    std::memcpy(&ref_bits, &ref, sizeof(ref_bits));
+    EXPECT_EQ(got_bits, ref_bits) << "num=" << num;
+  };
+
+  // >19 integer digits followed by exponent without a decimal point:
+  // truncated non-zero digits must mark trunc=1 to avoid 1-ULP error.
+  check_bits("4513571237121303801707e54");
+  check_bits("-4513571237121303801707e54");
+  check_bits("-1511651952061554715487e-134");
+  check_bits("-780878886302881463213626e243");
+  check_bits("-883658796496391954266e-164");
+  check_bits("-89313660545615348694359e209");
+
+  // >DECIMAL_MAX_DNUM (800) integer digits must preserve decimal point offset.
+  check_bits("1" + std::string(800, '0') + "e-800");
+  check_bits("1" + std::string(1000, '0') + "e-1000");
+  check_bits("1" + std::string(1000, '0') + ".0e-1000");
+  check_bits("0." + std::string(1000, '0') + "1e1000");
+
+  // Long all-zero fractional parts must not pass mantissa=0 to clz().
+  check_bits("0.0000000000000000000000000");
+  check_bits("-0.0000000000000000000000000");
+  check_bits("0." + std::string(100, '0'));
 }
 
 }  // namespace

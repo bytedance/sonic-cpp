@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "sonic/experiment/lazy_update.h"
+#include "sonic/sonic.h"
 
 namespace {
 
@@ -168,6 +169,24 @@ TEST(UpdateLazy, NestedInvalidTargetPropagates) {
         sonic_json::UpdateLazy<ParseFlags::kParseDefault>(target, source);
     EXPECT_STREQ(ret.c_str(), "{}")
         << "invalid nested target must propagate as update failure";
+  }
+
+  // Escaped keys (including embedded NUL \u0000) must preserve closing quote.
+  EXPECT_EQ(sonic_json::UpdateLazy<ParseFlags::kParseDefault>(
+                R"({"\u0061":{"x":1}})", R"({"a":{"y":2}})"),
+            R"({"a":{"x":1,"y":2}})");
+  {
+    std::string out = sonic_json::UpdateLazy<ParseFlags::kParseDefault>(
+        R"({"a\u0000b":1,"a\u0000c":2})", R"({"a\u0000c":99})");
+    sonic_json::Document d;
+    d.Parse(out);
+    ASSERT_FALSE(d.HasParseError());
+    std::string k1("a\0b", 3);
+    std::string k2("a\0c", 3);
+    ASSERT_NE(d.FindMember(sonic_json::StringView(k1)), d.MemberEnd());
+    ASSERT_NE(d.FindMember(sonic_json::StringView(k2)), d.MemberEnd());
+    EXPECT_EQ(d.FindMember(sonic_json::StringView(k1))->value.GetInt64(), 1);
+    EXPECT_EQ(d.FindMember(sonic_json::StringView(k2))->value.GetInt64(), 99);
   }
 }
 

@@ -167,5 +167,12 @@ TEST(GetOnDemand, Failed) {
                         ParseResult(kParseErrorArrIndexOutOfRange, 2));
 
   TestGetOnDemandFailed(R"("\")", {}, ParseResult(kParseErrorInvalidChar, 3));
+
+  // Empty and truncated inputs must not read out-of-bounds in skip_space_safe.
+  TestGetOnDemandFailed("", {"a"}, ParseResult(kParseErrorMismatchType, 0));
+  TestGetOnDemandFailed("", {}, ParseResult(kParseErrorInvalidChar, 0));
+  TestGetOnDemandFailed("   ", {"a"}, ParseResult(kParseErrorMismatchType, 2));
+  TestGetOnDemandFailed(R"({"a":)", {"a"},
+                        ParseResult(kParseErrorInvalidChar, 5));
 }
 }  // namespace

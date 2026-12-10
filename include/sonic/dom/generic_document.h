@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "sonic/dom/dynamicnode.h"
 #include "sonic/dom/json_pointer.h"
@@ -66,6 +67,7 @@ class GenericDocument : public NodeType {
         parse_result_(rhs.parse_result_),
         str_(rhs.str_),
         schema_str_(rhs.schema_str_),
+        schema_str_bufs_(std::move(rhs.schema_str_bufs_)),
         str_cap_(rhs.str_cap_),
         strp_(rhs.strp_) {
     rhs.clear();
@@ -75,6 +77,9 @@ class GenericDocument : public NodeType {
    * @brief Move assignment
    */
   GenericDocument& operator=(GenericDocument&& rhs) {
+    if (sonic_unlikely(this == &rhs)) {
+      return *this;
+    }
     // Step1: clear self memory
     // free the dynamic nodes in assignment
     NodeType::operator=(std::forward<NodeType>(rhs));
@@ -82,6 +87,10 @@ class GenericDocument : public NodeType {
     if (Allocator::kNeedFree) {
       Allocator::Free(static_cast<void*>(str_));
       Allocator::Free(static_cast<void*>(schema_str_));
+      for (char* buf : schema_str_bufs_) {
+        Allocator::Free(static_cast<void*>(buf));
+      }
+      schema_str_bufs_.clear();
     }
 
     // Step2: assignment data member
@@ -90,6 +99,7 @@ class GenericDocument : public NodeType {
     own_alloc_ = std::move(rhs.own_alloc_);
     str_ = rhs.str_;
     schema_str_ = rhs.schema_str_;
+    schema_str_bufs_ = std::move(rhs.schema_str_bufs_);
     str_cap_ = rhs.str_cap_;
     strp_ = rhs.strp_;
 
@@ -108,6 +118,7 @@ class GenericDocument : public NodeType {
     std::swap(alloc_, rhs.alloc_);
     std::swap(str_, rhs.str_);
     std::swap(schema_str_, rhs.schema_str_);
+    schema_str_bufs_.swap(rhs.schema_str_bufs_);
     std::swap(str_cap_, rhs.str_cap_);
     std::swap(strp_, rhs.strp_);
     return *this;
@@ -202,6 +213,7 @@ class GenericDocument : public NodeType {
     alloc_ = nullptr;
     str_ = nullptr;
     schema_str_ = nullptr;
+    schema_str_bufs_.clear();
   }
 
   void destroyDom() {
@@ -220,6 +232,10 @@ class GenericDocument : public NodeType {
     reinterpret_cast<DNode<Allocator>*>(this)->~DNode();
     Allocator::Free(str_);
     Allocator::Free(schema_str_);
+    for (char* buf : schema_str_bufs_) {
+      Allocator::Free(buf);
+    }
+    schema_str_bufs_.clear();
     // Avoid Double Free
     str_ = nullptr;
     schema_str_ = nullptr;
@@ -302,6 +318,10 @@ class GenericDocument : public NodeType {
   }
 
   SonicError allocateSchemaStringBuffer(const char* json, size_t len) {
+    if (Allocator::kNeedFree && schema_str_ != nullptr) {
+      schema_str_bufs_.push_back(schema_str_);
+      schema_str_ = nullptr;
+    }
     size_t pad_len = len + 64;
     schema_str_ = (char*)(alloc_->Malloc(pad_len));
     if (schema_str_ == nullptr) {
@@ -335,6 +355,7 @@ class GenericDocument : public NodeType {
   // String Buffer for all parsed string values
   char* str_{nullptr};
   char* schema_str_{nullptr};
+  std::vector<char*> schema_str_bufs_{};
   size_t str_cap_{0};
   long strp_{0};
 };
