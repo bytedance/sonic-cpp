@@ -56,6 +56,9 @@ class SAXHandler {
   }
 
   SAXHandler &operator=(SAXHandler &&rhs) {
+    if (sonic_unlikely(this == &rhs)) {
+      return *this;
+    }
     TearDown();
     st_ = rhs.st_;
     np_ = rhs.np_;

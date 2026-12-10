@@ -1025,4 +1025,47 @@ TYPED_TEST(DocumentTest, CopyFrom) {
   }
 }
 
+TEST(DocumentRegression, SelfMoveAndSelfCopyFrom) {
+  {
+    Document doc;
+    doc.Parse(R"({"a": [1, "hello"], "b": {"x": 2}})");
+    ASSERT_FALSE(doc.HasParseError());
+    Document& ref = doc;
+    doc = std::move(ref);
+    ASSERT_TRUE(doc.IsObject());
+    EXPECT_EQ(doc["b"]["x"].GetInt64(), 2);
+
+    doc["a"].CopyFrom(doc["a"], doc.GetAllocator());
+    ASSERT_TRUE(doc["a"].IsArray());
+    EXPECT_EQ(doc["a"].Size(), 2u);
+  }
+  {
+    using SimpleDoc = GenericDocument<DNode<SimpleAllocator>>;
+    SimpleDoc doc;
+    doc.Parse(R"({"a": [1, "hello"], "b": {"x": 2}})");
+    ASSERT_FALSE(doc.HasParseError());
+    SimpleDoc& ref = doc;
+    doc = std::move(ref);
+    ASSERT_TRUE(doc.IsObject());
+    EXPECT_EQ(doc["b"]["x"].GetInt64(), 2);
+
+    // Self-copy and copying a child sub-node into its parent must not UAF.
+    doc["a"].CopyFrom(doc["a"], doc.GetAllocator());
+    ASSERT_TRUE(doc["a"].IsArray());
+    EXPECT_EQ(doc["a"].Size(), 2u);
+    doc.CopyFrom(doc["b"], doc.GetAllocator());
+    ASSERT_TRUE(doc.IsObject());
+    EXPECT_EQ(doc["x"].GetInt64(), 2);
+  }
+}
+
+TEST(DocumentRegression, EmptyArrayDestroyNoUbsan) {
+  using SimpleDoc = GenericDocument<DNode<SimpleAllocator>>;
+  SimpleDoc doc;
+  doc.Parse("[]");
+  ASSERT_FALSE(doc.HasParseError());
+  ASSERT_TRUE(doc.IsArray());
+  EXPECT_EQ(doc.Size(), 0u);
+}
+
 }  // unnamed namespace

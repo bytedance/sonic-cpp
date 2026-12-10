@@ -170,7 +170,7 @@ class SkipScanner {
     // has escaped char
     if (status == 2) {
       // parse escaped key
-      kbuf.resize(slen + 32);
+      kbuf.resize(slen + 64);
       uint8_t *nsrc = &kbuf[0];
 
       // parseStringInplace need `"` as the end
@@ -203,7 +203,7 @@ class SkipScanner {
     // has escaped char
     if (status == 2) {
       // parse escaped key
-      kbuf.resize(slen + 32);
+      kbuf.resize(slen + 64);
       uint8_t *nsrc = &kbuf[0];
 
       // parseStringInplace need `"` as the end
@@ -309,12 +309,12 @@ class SkipScanner {
     }
 
   err_mismatch_type:
-    pos -= 1;
+    if (pos > 0) pos -= 1;
     return -kParseErrorMismatchType;
   err_unknown_key:
     return -kParseErrorUnknownObjKey;
   err_invalid_char:
-    pos -= 1;
+    if (pos > 0) pos -= 1;
     return -kParseErrorInvalidChar;
   }
 

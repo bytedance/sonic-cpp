@@ -38,7 +38,12 @@ class SchemaHandler {
 
   SchemaHandler() = default;
   SchemaHandler(NodeType *root, Allocator &alloc)
-      : parent_node_(root), cur_node_(root), alloc_(&alloc) {}
+      : parent_node_(root),
+        cur_node_(root),
+        remaining_mask_(initRemainingMask(root)),
+        alloc_(&alloc) {
+    parent_st_.reserve(16);
+  }
 
   SchemaHandler(const SchemaHandler &) = delete;
   SchemaHandler &operator=(const SchemaHandler &rhs) = delete;
@@ -50,21 +55,23 @@ class SchemaHandler {
         np_(rhs.np_),
         cap_(rhs.cap_),
         parent_(rhs.parent_),
-        found_node_count_(rhs.found_node_count_),
+        remaining_mask_(rhs.remaining_mask_),
         alloc_(rhs.alloc_) {
     rhs.st_ = nullptr;
     rhs.parent_node_ = nullptr;
     rhs.cur_node_ = nullptr;
     rhs.cap_ = 0;
     rhs.np_ = 0;
+    rhs.remaining_mask_ = 0;
     rhs.alloc_ = nullptr;
-    rhs.found_node_count_ = 0;
     rhs.oom_ = false;
     parent_st_ = std::move(rhs.parent_st_);
-    found_count_st_ = std::move(rhs.found_count_st_);
   }
 
   SchemaHandler &operator=(SchemaHandler &&rhs) {
+    if (sonic_unlikely(this == &rhs)) {
+      return *this;
+    }
     TearDown();
     st_ = rhs.st_;
     parent_node_ = rhs.parent_node_;
@@ -72,7 +79,7 @@ class SchemaHandler {
     np_ = rhs.np_;
     cap_ = rhs.cap_;
     parent_ = rhs.parent_;
-    found_node_count_ = rhs.found_node_count_;
+    remaining_mask_ = rhs.remaining_mask_;
     alloc_ = rhs.alloc_;
     oom_ = rhs.oom_;
 
@@ -82,11 +89,10 @@ class SchemaHandler {
     rhs.np_ = 0;
     rhs.cap_ = 0;
     rhs.parent_ = 0;
+    rhs.remaining_mask_ = 0;
     rhs.alloc_ = nullptr;
-    rhs.found_node_count_ = 0;
     rhs.oom_ = false;
     parent_st_ = std::move(rhs.parent_st_);
-    found_count_st_ = std::move(rhs.found_count_st_);
     return *this;
   }
 
@@ -183,14 +189,17 @@ class SchemaHandler {
 
   sonic_force_inline bool Key(StringView s) {
     if (parent_node_ && parent_node_->IsObject()) {
-      if (found_node_count_ >= parent_node_->Size()) {
+      if (remaining_mask_ == 0) {
         cur_node_ = nullptr;
         return false;
       }
       auto m = parent_node_->FindMember(s);
       if (m != parent_node_->MemberEnd()) {
         cur_node_ = &(m->value);
-        found_node_count_++;
+        if (parent_node_->Size() <= 64) {
+          size_t idx = static_cast<size_t>(m - parent_node_->MemberBegin());
+          remaining_mask_ &= ~(uint64_t(1) << idx);
+        }
         return true;
       } else {
         cur_node_ = nullptr;
@@ -214,17 +223,15 @@ class SchemaHandler {
 
   sonic_force_inline bool StartObject() noexcept {
     if (cur_node_) {
-      parent_st_.emplace_back(parent_node_);
+      parent_st_.push_back(ParentFrame{parent_node_, remaining_mask_});
       parent_node_ = cur_node_;
       cur_node_ = nullptr;
       if (!parent_node_->IsObject() || parent_node_->Size() == 0) {
-        parent_st_.emplace_back(parent_node_);
+        parent_st_.push_back(ParentFrame{parent_node_, 0});
         parent_node_ = nullptr;
+      } else {
+        remaining_mask_ = initRemainingMask(parent_node_);
       }
-
-      found_count_st_.emplace_back(found_node_count_);
-      found_node_count_ = 0;
-
       return true;
     }
     SONIC_ADD_NODE();
@@ -237,8 +244,9 @@ class SchemaHandler {
 
   sonic_force_inline bool StartArray() noexcept {
     if (cur_node_) {
-      parent_st_.emplace_back(parent_node_);
-      parent_node_ = cur_node_;
+      parent_st_.push_back(ParentFrame{parent_node_, remaining_mask_});
+      parent_st_.push_back(ParentFrame{cur_node_, 0});
+      parent_node_ = nullptr;
       cur_node_ = nullptr;
     }
     SONIC_ADD_NODE();
@@ -264,26 +272,30 @@ class SchemaHandler {
 
   sonic_force_inline bool EndObject(uint32_t pairs) {
     if (parent_node_ && parent_node_->IsObject()) {
-      parent_node_ = parent_st_.back();
+      ParentFrame frame = parent_st_.back();
       parent_st_.pop_back();
+      parent_node_ = frame.node;
+      remaining_mask_ = frame.remaining_mask;
       cur_node_ = nullptr;
-      found_node_count_ = found_count_st_.back();
-      found_count_st_.pop_back();
       return true;
     }
     // all object is need create
     NodeType *obj_ptr;
     void *obj_member_ptr;
     if (parent_ == 0) {
-      obj_ptr = parent_st_.back();
+      obj_ptr = parent_st_.back().node;
       obj_member_ptr = &st_[0];
       parent_st_.pop_back();
-      // restore parent node ptr
-      parent_node_ = parent_st_.back();
+      // restore parent node ptr and remaining mask
+      ParentFrame frame = parent_st_.back();
       parent_st_.pop_back();
+      parent_node_ = frame.node;
+      remaining_mask_ = frame.remaining_mask;
       cur_node_ = nullptr;
       np_ = 0;
       parent_ = 0;
+      obj_ptr->~NodeType();
+      new (obj_ptr) NodeType();
     } else {
       obj_ptr = &(st_[parent_]);
       obj_member_ptr = &st_[parent_ + 1];
@@ -308,21 +320,26 @@ class SchemaHandler {
     } else {
       obj.setChildren(nullptr);
     }
-    return true;
+    return !oom_;
   }
 
   sonic_force_inline bool EndArray(uint32_t count) {
     // Assert cur_node != nullptr!!
     NodeType *arr_ptr;
     void *arr_element_ptr;
-    if (parent_ == 0) {  //
-      arr_ptr = parent_node_;
+    if (parent_ == 0) {
+      arr_ptr = parent_st_.back().node;
       arr_element_ptr = &st_[1];
-      cur_node_ = parent_node_;
-      parent_node_ = parent_st_.back();
       parent_st_.pop_back();
+      ParentFrame frame = parent_st_.back();
+      parent_st_.pop_back();
+      parent_node_ = frame.node;
+      remaining_mask_ = frame.remaining_mask;
+      cur_node_ = nullptr;
       np_ = 0;
       parent_ = 0;
+      arr_ptr->~NodeType();
+      new (arr_ptr) NodeType();
     } else {
       arr_ptr = &st_[parent_];
       arr_element_ptr = &st_[parent_ + 1];
@@ -347,7 +364,7 @@ class SchemaHandler {
     } else {
       arr.setChildren(nullptr);
     }
-    return true;
+    return !oom_;
   }
   static constexpr bool check_key_return = true;
 
@@ -373,16 +390,29 @@ class SchemaHandler {
     }
   }
 
+  struct ParentFrame {
+    NodeType *node;
+    uint64_t remaining_mask;
+  };
+
+  static sonic_force_inline uint64_t
+  initRemainingMask(const NodeType *node) noexcept {
+    if (!node || !node->IsObject()) return ~uint64_t(0);
+    size_t sz = node->Size();
+    if (sz == 0) return 0;
+    if (sz >= 64) return ~uint64_t(0);
+    return (uint64_t(1) << sz) - 1;
+  }
+
   NodeType *st_{nullptr};
   NodeType *parent_node_{nullptr};
   NodeType *cur_node_{nullptr};
   size_t np_{0};
   size_t cap_{0};
   size_t parent_{0};
-  size_t found_node_count_{0};
+  uint64_t remaining_mask_{0};
   Allocator *alloc_{nullptr};
-  std::vector<NodeType *> parent_st_{16};
-  std::vector<size_t> found_count_st_{16};
+  std::vector<ParentFrame> parent_st_{};
 };
 
 }  // namespace sonic_json

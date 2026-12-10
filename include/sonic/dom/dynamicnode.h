@@ -208,15 +208,62 @@ class DNode : public GenericNode<DNode<Allocator>> {
     }
     switch (this->GetType()) {
       case kObject: {
-        if (this->Size() != rhs.Size()) {
+        const size_t n = this->Size();
+        if (n != rhs.Size()) {
           return false;
         }
-        auto rhs_e = rhs.MemberEnd();
-        for (auto lhs_it = this->MemberBegin(), lhs_e = this->MemberEnd();
-             lhs_it != lhs_e; ++lhs_it) {
-          // TODO: Define as a certain type
-          auto rhs_it = rhs.FindMember(lhs_it->name.GetStringView());
-          if (rhs_it == rhs_e || lhs_it->value != rhs_it->value) {
+        auto lhs_b = this->MemberBegin();
+        auto rhs_b = rhs.MemberBegin();
+        if (n <= 64) {
+          uint64_t matched_mask = 0;
+          for (size_t i = 0; i < n; ++i) {
+            bool found = false;
+            for (size_t j = 0; j < n; ++j) {
+              if ((matched_mask & (uint64_t(1) << j)) != 0) {
+                continue;
+              }
+              if (lhs_b[i].name.GetStringView() ==
+                      rhs_b[j].name.GetStringView() &&
+                  lhs_b[i].value == rhs_b[j].value) {
+                matched_mask |= (uint64_t(1) << j);
+                found = true;
+                break;
+              }
+            }
+            if (!found) {
+              return false;
+            }
+          }
+          return true;
+        }
+        for (size_t i = 0; i < n; ++i) {
+          StringView key = lhs_b[i].name.GetStringView();
+          bool already_checked = false;
+          for (size_t prev = 0; prev < i; ++prev) {
+            if (lhs_b[prev].name.GetStringView() == key &&
+                lhs_b[prev].value == lhs_b[i].value) {
+              already_checked = true;
+              break;
+            }
+          }
+          if (already_checked) {
+            continue;
+          }
+          size_t lhs_count = 1;
+          for (size_t k = i + 1; k < n; ++k) {
+            if (lhs_b[k].name.GetStringView() == key &&
+                lhs_b[k].value == lhs_b[i].value) {
+              ++lhs_count;
+            }
+          }
+          size_t rhs_count = 0;
+          for (size_t j = 0; j < n; ++j) {
+            if (rhs_b[j].name.GetStringView() == key &&
+                rhs_b[j].value == lhs_b[i].value) {
+              ++rhs_count;
+            }
+          }
+          if (lhs_count != rhs_count) {
             return false;
           }
         }
@@ -372,8 +419,8 @@ class DNode : public GenericNode<DNode<Allocator>> {
   template <typename SourceAllocator>
   DNode& CopyFrom(const DNode<SourceAllocator>& rhs, Allocator& alloc,
                   bool copyString = false) {
-    this->destroy();
-    new (this) DNode(rhs, alloc, copyString);
+    DNode temp(rhs, alloc, copyString);
+    *this = std::move(temp);
     return *this;
   }
 
@@ -1017,10 +1064,12 @@ class DNode : public GenericNode<DNode<Allocator>> {
         break;
       }
       case kArray: {
-        for (auto it = this->Begin(), e = this->End(); it != e; ++it) {
-          it->destroy();
+        if (children()) {
+          for (auto it = this->Begin(), e = this->End(); it != e; ++it) {
+            it->destroy();
+          }
+          Allocator::Free(children());
         }
-        Allocator::Free(children());
         break;
       }
       case kStringFree:
