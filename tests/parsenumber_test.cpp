@@ -148,6 +148,50 @@ TEST(ParserTest, ParseNumber) {
   TestParseDouble(-1234567890123456789012345.0, "-1234567890123456789012345");
 }
 
+TEST(ParserTest, ContainerUnsignedIntegers) {
+  Document doc;
+  doc.Parse(R"({"a":0,"b":9,"c":10,"d":99,"e":100,"f":-1,"g":1.5,"h":42 })");
+  ASSERT_FALSE(doc.HasParseError());
+  EXPECT_EQ(doc["a"].GetUint64(), 0u);
+  EXPECT_EQ(doc["b"].GetUint64(), 9u);
+  EXPECT_EQ(doc["c"].GetUint64(), 10u);
+  EXPECT_EQ(doc["d"].GetUint64(), 99u);
+  EXPECT_EQ(doc["e"].GetUint64(), 100u);
+  EXPECT_EQ(doc["f"].GetInt64(), -1);
+  EXPECT_DOUBLE_EQ(doc["g"].GetDouble(), 1.5);
+  EXPECT_EQ(doc["h"].GetUint64(), 42u);
+
+  doc.Parse(
+      "[1000000000000000,9999999999999999,100000000000000,"
+      "10000000000000000,1000000000000000.5,1234567890123456]");
+  ASSERT_FALSE(doc.HasParseError());
+  ASSERT_EQ(doc.Size(), 6u);
+  EXPECT_EQ(doc[0].GetUint64(), 1000000000000000ULL);
+  EXPECT_EQ(doc[1].GetUint64(), 9999999999999999ULL);
+  EXPECT_EQ(doc[2].GetUint64(), 100000000000000ULL);
+  EXPECT_EQ(doc[3].GetUint64(), 10000000000000000ULL);
+  EXPECT_DOUBLE_EQ(doc[4].GetDouble(), 1000000000000000.5);
+  EXPECT_EQ(doc[5].GetUint64(), 1234567890123456ULL);
+
+  for (const char* invalid :
+       {R"({"a":01})", "[0123456789012345]", "[100000000000000a]",
+        "[1234567890123456", R"({"a":99)"}) {
+    doc.Parse(invalid);
+    EXPECT_EQ(doc.GetParseError(), kParseErrorInvalidChar) << invalid;
+  }
+}
+
+TEST(ParserTest, ContainerUnsignedIntegersAsRaw) {
+  Document doc;
+  doc.Parse<ParseFlags::kParseIntegerAsRaw>(
+      R"({"short":42,"array":[1234567890123456]})");
+  ASSERT_FALSE(doc.HasParseError());
+  ASSERT_TRUE(doc["short"].IsRaw());
+  EXPECT_EQ(doc["short"].GetRaw(), "42");
+  ASSERT_TRUE(doc["array"][0].IsRaw());
+  EXPECT_EQ(doc["array"][0].GetRaw(), "1234567890123456");
+}
+
 TEST(ParserTest, ParseIntegerAsRaw) {
   {
     Document doc;

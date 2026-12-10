@@ -159,16 +159,21 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
 #undef SONIC_REPEAT8
 }
 
+struct EscapeMasks {
+  uint32_t all;
+  uint32_t control_or_emoji;
+};
+
 template <bool EscapeEmoji>
-static sonic_force_inline int CopyAndGetEscapMask(const char *src, char *dst) {
+static sonic_force_inline EscapeMasks CopyAndGetEscapeMasks(const char *src,
+                                                            char *dst) {
   VecType v(reinterpret_cast<const uint8_t *>(src));
   v.store(reinterpret_cast<uint8_t *>(dst));
-  if constexpr (EscapeEmoji) {
-    return ((v < '\x20') | (v == '\\') | (v == '"') | (v >= '\xF0'))
-        .to_bitmask();
-  } else {
-    return ((v < '\x20') | (v == '\\') | (v == '"')).to_bitmask();
-  }
+  auto special = v < '\x20';
+  if constexpr (EscapeEmoji) special = special | (v >= '\xF0');
+  return {
+      static_cast<uint32_t>((special | (v == '\\') | (v == '"')).to_bitmask()),
+      static_cast<uint32_t>(special.to_bitmask())};
 }
 
 template <SerializeFlags serializeFlags>
@@ -183,9 +188,17 @@ sonic_static_inline char *Quote(const char *src, size_t nb, char *dst) {
   /* VEC_LEN-byte loop */
   while (nb >= VEC_LEN) {
     /* check for matches */
-    // TODO: optimize: exploit the simd bitmask in the escape block.
-    if ((mm = CopyAndGetEscapMask<EscapeEmoji>(src, dst)) != 0) {
-      cn = __builtin_ctz(mm);
+    const auto masks = CopyAndGetEscapeMasks<EscapeEmoji>(src, dst);
+    if (masks.all != 0) {
+#if defined(SONIC_ENABLE_SERIALIZE_OPT) && VEC_LEN == 32
+      if (masks.control_or_emoji == 0) {
+        dst = QuoteSimpleEscapes32(src, dst, masks.all);
+        src += VEC_LEN;
+        nb -= VEC_LEN;
+        continue;
+      }
+#endif
+      cn = __builtin_ctz(masks.all);
       MOVE_N_CHARS(src, cn);
       DoEscape<serializeFlags>(src, dst, nb);
     } else {
@@ -209,7 +222,7 @@ sonic_static_inline char *Quote(const char *src, size_t nb, char *dst) {
       src_r = tmp_src;
     }
     while (nb > 0) {
-      mm = CopyAndGetEscapMask<EscapeEmoji>(src_r, dst) &
+      mm = CopyAndGetEscapeMasks<EscapeEmoji>(src_r, dst).all &
            (VEC_FULL_MASK >> (VEC_LEN - nb));
       if (mm) {
         cn = __builtin_ctz(mm);

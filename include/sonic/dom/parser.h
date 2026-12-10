@@ -220,6 +220,50 @@ class Parser {
     }
   }
 
+#ifdef SONIC_ENABLE_PARSE_UINT_FASTPATH
+  template <bool inObject>
+  sonic_force_inline bool tryContainerUint(uint8_t first, size_t &end,
+                                           uint64_t &value) const {
+    // The caller has consumed the first digit or minus sign.
+    if (first == '-' || pos_ >= len_) return false;
+    if constexpr (inObject) {
+      end = pos_;
+      value = first - '0';
+      if (value != 0 && internal::is_digit(json_buf_[end])) {
+        value = value * 10 + (json_buf_[end] - '0');
+        if (++end == len_) return false;
+      }
+      return json_buf_[end] == ',' || json_buf_[end] == '}';
+    } else {
+      if (first == '0' || len_ - pos_ < 16) return false;
+      end = pos_ + 15;
+      if (json_buf_[end] != ',' && json_buf_[end] != ']') return false;
+      int digits = 16;
+      value = internal::simd_str2int(
+          reinterpret_cast<const char *>(json_buf_ + pos_ - 1), digits);
+      return digits == 16;
+    }
+  }
+#endif
+
+  template <bool inObject, typename SAX>
+  sonic_force_inline void parseContainerNumber(SAX &sax, uint8_t first) {
+#ifdef SONIC_ENABLE_PARSE_UINT_FASTPATH
+    if constexpr (!(parseFlags & ParseFlags::kParseIntegerAsRaw)) {
+      size_t end;
+      uint64_t value;
+      if (tryContainerUint<inObject>(first, end, value)) {
+        pos_ = end;
+        err_ = sax.Uint(value) ? kErrorNone : kSaxTermination;
+        return;
+      }
+    }
+#else
+    (void)first;
+#endif
+    parseNumber(sax);
+  }
+
   template <typename SAX>
   sonic_force_inline bool parseNumber(SAX &sax) {
     if constexpr (parseFlags & ParseFlags::kParseFloatAndOverflowNumAsNumStr) {
@@ -871,7 +915,7 @@ class Parser {
       case '8':
       case '9':
       case '-':
-        parseNumber(sax);
+        parseContainerNumber<true>(sax, c);
         sonic_check_err();
         break;
       case 't': {
@@ -966,7 +1010,7 @@ class Parser {
       case '8':
       case '9':
       case '-':
-        parseNumber(sax);
+        parseContainerNumber<false>(sax, c);
         sonic_check_err();
         break;
       case 't': {

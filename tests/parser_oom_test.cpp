@@ -454,8 +454,8 @@ TEST(Parser, NestedNumberRejectionReportsSaxTermination) {
     const char* json;
     bool reject_double;
   } cases[] = {
-      {R"({"a":1})", false},
-      {R"([1])", false},
+      {R"({"a":1})", false},  {R"({"a":42})", false},
+      {R"([1])", false},      {R"([1234567890123456])", false},
       {R"({"a":1.5})", true},
   };
   for (const auto& c : cases) {
@@ -468,7 +468,8 @@ TEST(Parser, NestedNumberRejectionReportsSaxTermination) {
     }
     Parser<ParseFlags::kParseDefault> p;
     auto res = p.Parse(buf.data(), std::strlen(c.json), sax);
-    EXPECT_EQ(kSaxTermination, res.Error());
+    EXPECT_EQ(kSaxTermination, res.Error()) << c.json;
+    EXPECT_EQ(std::strlen(c.json) - 1, res.Offset()) << c.json;
   }
 }
 
