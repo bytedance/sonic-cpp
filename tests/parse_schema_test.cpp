@@ -175,4 +175,69 @@ TEST(ParseSchema, ParseOverflowNumAsNumStr) {
   EXPECT_EQ(doc["val"].GetStringView(), "18446744073709551616");
 }
 
+TEST(ParseSchema, LeafObjectDoesNotCorruptFoundCountStack) {
+  // Minimal repro: exiting a {} leaf object must not leak onto found_count_st_
+  // or reset the parent's found_node_count_, which otherwise skips later keys.
+  TestSuccess(
+      R"({"a": {}, "b": {"k1": {}, "k2": {}, "k3": {}}, "c": {}})",
+      R"({"a": 1, "b": {"k1": 1, "k2": 2, "k3": {"leaf": 1}}, "c": {"ok": 99}})",
+      R"({"a": 1, "b": {"k1": 1, "k2": 2, "k3": {"leaf": 1}}, "c": {"ok": 99}})");
+
+  // Nested schema objects with all-object leaves followed by a sibling root
+  // key.
+  TestSuccess(
+      R"({
+        "v": {},
+        "p": {
+          "s": {
+            "f": {},
+            "l": {"p": {}},
+            "m": {"x": {"e": {}}}
+          },
+          "w": {}
+        },
+        "p_cli": {"s": {"l": {"p": {}}}}
+      })",
+      R"({
+        "v": "1",
+        "p": {
+          "s": {
+            "f": {"a": 1},
+            "l": {"p": {"b": 2}},
+            "m": {"x": {"e": {"c": {"nested": 3}}}}
+          },
+          "w": {"d": 4}
+        },
+        "p_cli": {"s": {"l": {"p": {"flag": 42}}}}
+      })",
+      R"({
+        "v": "1",
+        "p": {
+          "s": {
+            "f": {"a": 1},
+            "l": {"p": {"b": 2}},
+            "m": {"x": {"e": {"c": {"nested": 3}}}}
+          },
+          "w": {"d": 4}
+        },
+        "p_cli": {"s": {"l": {"p": {"flag": 42}}}}
+      })");
+
+  // Non-object schema leaf replaced by a JSON object, and empty JSON {} leaf.
+  TestSuccess(
+      R"({"a": null, "b": {"k1": null, "k2": 1, "k3": null}, "c": {}})",
+      R"({"a": {}, "b": {"k1": 1, "k2": 2, "k3": {"x": 3}}, "c": {"y": 4}})",
+      R"({"a": {}, "b": {"k1": 1, "k2": 2, "k3": {"x": 3}}, "c": {"y": 4}})");
+}
+
+TEST(ParseSchema, ArrayUnderObjectSchemaLeafWithObjectElements) {
+  TestSuccess(R"({"a": {}, "b": {}})",
+              R"({"a": [{"x": 1}, {"y": [2, {"z": 3}]}], "b": {"k": 4}})",
+              R"({"a": [{"x": 1}, {"y": [2, {"z": 3}]}], "b": {"k": 4}})");
+  TestSuccess(R"({"a": {"k": 1}, "b": {}})",
+              R"({"a": [{"x": 1}], "b": {"y": 2}})",
+              R"({"a": [{"x": 1}], "b": {"y": 2}})");
+  TestSuccess(R"({})", R"([{"x": 1}, {"y": 2}])", R"([{"x": 1}, {"y": 2}])");
+}
+
 }  // namespace

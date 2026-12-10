@@ -220,11 +220,10 @@ class SchemaHandler {
       if (!parent_node_->IsObject() || parent_node_->Size() == 0) {
         parent_st_.emplace_back(parent_node_);
         parent_node_ = nullptr;
+      } else {
+        found_count_st_.emplace_back(found_node_count_);
+        found_node_count_ = 0;
       }
-
-      found_count_st_.emplace_back(found_node_count_);
-      found_node_count_ = 0;
-
       return true;
     }
     SONIC_ADD_NODE();
@@ -238,7 +237,8 @@ class SchemaHandler {
   sonic_force_inline bool StartArray() noexcept {
     if (cur_node_) {
       parent_st_.emplace_back(parent_node_);
-      parent_node_ = cur_node_;
+      parent_st_.emplace_back(cur_node_);
+      parent_node_ = nullptr;
       cur_node_ = nullptr;
     }
     SONIC_ADD_NODE();
@@ -315,12 +315,13 @@ class SchemaHandler {
     // Assert cur_node != nullptr!!
     NodeType *arr_ptr;
     void *arr_element_ptr;
-    if (parent_ == 0) {  //
-      arr_ptr = parent_node_;
+    if (parent_ == 0) {
+      arr_ptr = parent_st_.back();
       arr_element_ptr = &st_[1];
-      cur_node_ = parent_node_;
+      parent_st_.pop_back();
       parent_node_ = parent_st_.back();
       parent_st_.pop_back();
+      cur_node_ = nullptr;
       np_ = 0;
       parent_ = 0;
     } else {
