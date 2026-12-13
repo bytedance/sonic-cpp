@@ -18,7 +18,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
 #include "sonic/internal/stack.h"
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+#include "sonic/sonic.h"
+#endif
 
 namespace {
 
@@ -63,6 +68,60 @@ TEST(WriteBuffer, Reserve) {
   wb.Push(std::string(500, 'x').data(), 500);
   EXPECT_TRUE(wb.Size() <= wb.Capacity());
 }
+
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+TEST(WriteBuffer, ReleaseBufferTransfersOwnership) {
+  WriteBuffer wb;
+  wb.Push("a\0b", 3);
+  const size_t size = wb.Size();
+  const char* original = wb.Begin<char>();
+  char* released = wb.ReleaseBuffer();
+  ASSERT_EQ(original, released);
+  EXPECT_TRUE(wb.Empty());
+  EXPECT_EQ(0u, wb.Capacity());
+  EXPECT_EQ(nullptr, wb.ReleaseBuffer());
+  EXPECT_EQ(nullptr, wb.GrowForString(0));
+
+  wb.Push("new", 3);
+  EXPECT_STREQ("new", wb.ToString());
+  EXPECT_EQ(std::string("a\0b", 3), std::string(released, size));
+  std::free(released);
+}
+
+TEST(WriteBuffer, ZeroStringGrowthPreservesEmptyBuffer) {
+  WriteBuffer wb(0);
+  EXPECT_EQ(wb.Begin<char>(), wb.GrowForString(0));
+  EXPECT_EQ(0u, wb.Capacity());
+  wb.Push<char>('a');
+  EXPECT_EQ("a", wb.ToStringView());
+}
+
+TEST(WriteBuffer, GrowForStringPreservesContentsOnFailure) {
+  WriteBuffer wb;
+  wb.Push("abc", 3);
+  const size_t capacity = wb.Capacity();
+  EXPECT_EQ(nullptr, wb.GrowForString(SIZE_MAX));
+  EXPECT_EQ(capacity, wb.Capacity());
+  EXPECT_EQ("abc", wb.ToStringView());
+}
+
+TEST(WriteBuffer, StringGrowthIsOptInPerSerialization) {
+  for (const size_t length : {256u, 256u * 1024u}) {
+    const std::string value(length, 'x');
+    Node node(value.data(), value.size());
+    WriteBuffer normal;
+    WriteBuffer extra;
+    ASSERT_EQ(kErrorNone, node.Serialize(normal));
+    ASSERT_EQ(
+        kErrorNone,
+        node.Serialize<SerializeFlags::kSerializeWriterStringGrowth>(extra));
+    EXPECT_EQ(normal.ToStringView(), extra.ToStringView());
+    const size_t capacity = normal.Capacity();
+    EXPECT_EQ(length == 256 ? capacity : capacity + capacity / 4,
+              extra.Capacity());
+  }
+}
+#endif
 
 TEST(WriteBuffer, ToString) {
   {

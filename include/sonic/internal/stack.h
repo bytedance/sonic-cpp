@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
@@ -67,6 +68,14 @@ class Stack {
     buf_ = tmp;
     cap_ = new_cap;
   }
+
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+  char* ReleaseBuffer() noexcept {
+    char* buffer = buf_;
+    setZero();
+    return buffer;
+  }
+#endif
 
   /**
    * @brief Erases all contexts in the buffer.
@@ -167,17 +176,30 @@ class Stack {
    * remained capacity in the buffer. Otherwise, do nothing.
    */
   sonic_force_inline char* Grow(size_t cnt) {
-    if (sonic_unlikely(top_ + cnt >= buf_ + cap_)) {
-      if (sonic_unlikely((top_ + cnt) > buf_ + 2 * cap_)) {
-        size_t needed = (top_ - buf_) + cnt;
-        Reserve(needed + needed / 2);
-      } else {
-        Reserve(cap_ * 2);
-      }
+    if (sonic_unlikely(cnt >= cap_ - Size())) {
+      Reserve(GrowthCapacity(Size() + cnt));
     }
     sonic_assert(buf_ != NULL);
     return top_;
   }
+
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+  sonic_force_inline char* GrowForString(size_t cnt) {
+    const size_t size = Size();
+    if (sonic_likely(cnt < cap_ - size) || cnt == 0) return top_;
+    if (sonic_unlikely(cnt > PTRDIFF_MAX - size)) return nullptr;
+
+    const size_t needed = size + cnt;
+    const size_t target = GrowthCapacity(needed);
+    // Leave room for subsequent strings when the normal allocation is 1–64 MiB.
+    if (target >= (1u << 20) && target <= (64u << 20)) {
+      Reserve(target + target / 4);
+      if (cap_ >= needed) return top_;
+    }
+    Reserve(target > PTRDIFF_MAX ? needed : target);
+    return cap_ >= needed ? top_ : nullptr;
+  }
+#endif
 
   /**
    * @brief Get the end of the buffer.
@@ -206,6 +228,10 @@ class Stack {
   }
 
  private:
+  size_t GrowthCapacity(size_t needed) const {
+    return needed > 2 * cap_ ? needed + needed / 2 : 2 * cap_;
+  }
+
   void setZero() {
     buf_ = nullptr;
     top_ = nullptr;

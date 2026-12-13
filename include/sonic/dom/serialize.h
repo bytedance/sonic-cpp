@@ -32,6 +32,12 @@ namespace sonic_json {
 
 namespace internal {
 
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+#define SONIC_HAS_SERIALIZE_WRITER_STRING_GROWTH 1
+constexpr auto kSerializeWriterStringGrowth =
+    SerializeFlags::kSerializeWriterStringGrowth;
+#endif
+
 template <SerializeFlags serializeFlags, typename NodeType>
 sonic_force_inline SonicError SerializeImpl(const NodeType* node,
                                             WriteBuffer& wb) {
@@ -51,7 +57,6 @@ sonic_force_inline SonicError SerializeImpl(const NodeType* node,
   uint32_t member_cnt = 0;
   uint32_t val_cnt, val_cnt_nxt;
   size_t str_len;
-  long inc_len;
   const char* str_ptr;
   ssize_t rn = 0;
   internal::Stack stk;
@@ -79,8 +84,17 @@ val_begin:
     case kString: {
       is_key = ((size_t)(is_obj) & (~val_cnt));
       str_len = node->Size();
-      inc_len = str_len * 6 + 32 + 3;
-      wb.Grow(inc_len);
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+      if constexpr (serializeFlags & kSerializeWriterStringGrowth) {
+        if (str_len > (SIZE_MAX - 35) / 6 ||
+            !wb.GrowForString(str_len * 6 + 35)) {
+          return kErrorNoMem;
+        }
+      } else
+#endif
+      {
+        wb.Grow(str_len * 6 + 35);
+      }
       str_ptr = node->GetStringView().data();
       rn = internal::Quote<serializeFlags>(str_ptr, str_len, wb.End<char>()) -
            wb.End<char>();

@@ -68,6 +68,9 @@ enum class SerializeFlags : uint32_t {
   kSerializeInfNan = 1 << 3,
   kSerializeUnicodeEscapeUppercase = 1 << 4,
   kSerializeFloatFormatJava = 1 << 5,
+#ifdef SONIC_ENABLE_SERIALIZE_OPT
+  kSerializeWriterStringGrowth = 1u << 31,
+#endif
 };
 
 // Compatibility layer for downstream users.

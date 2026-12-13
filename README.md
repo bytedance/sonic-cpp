@@ -113,6 +113,25 @@ int main()
 // g++ -I./include/ -march=haswell --std=c++11 -O3 example/parse_and_serialize.cpp -o example/parse_and_serialize
 ```
 
+### Optional fast paths
+
+For C++17 builds, define either compiler macro consistently across all
+translation units that use Sonic. Both are off by default.
+
+- `-DSONIC_ENABLE_PARSE_UINT_FASTPATH` specializes two unsigned integer shapes
+  in compact JSON: one- and two-digit object values and 16-digit array elements
+  immediately followed by a comma or the closing delimiter.
+- `-DSONIC_ENABLE_SERIALIZE_OPT` batches quotes and backslashes in AVX2 string
+  serialization. It also exposes `WriteBuffer::ReleaseBuffer()` for transferring
+  the output allocation. Read `Size()` before the transfer and release the
+  returned pointer with `std::free`. Call `ToString()` before the transfer if
+  the consumer needs a null terminator.
+
+With the serialization macro enabled, pass
+`SerializeFlags::kSerializeWriterStringGrowth` to `Serialize` to reserve
+25% extra space when a string would grow the buffer to 1–64 MiB. This can
+reduce later reallocations at the cost of higher capacity.
+
 ### Checking parse result
 ```c++
 #include "sonic/sonic.h"

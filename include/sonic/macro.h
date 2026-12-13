@@ -46,6 +46,10 @@
 #define sonic_assert(x) assert((x))
 #endif
 
+#if defined(SONIC_ENABLE_SERIALIZE_OPT) && __cplusplus < 201703L
+#error "SONIC_ENABLE_SERIALIZE_OPT requires C++17 or later."
+#endif
+
 #if __cplusplus >= 201703L
 #define SONIC_IF_CONSTEXPR constexpr
 #else
