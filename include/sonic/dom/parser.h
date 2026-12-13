@@ -319,6 +319,9 @@ class Parser {
           }
           SET_DOUBLE_AND_RETURN(0.0 * sgn);
         }
+        if (!is_digit(s[i])) {
+          SET_DOUBLE_AND_RETURN(0.0 * sgn);
+        }
         goto double_fract;
       } else if (sonic_unlikely(s[i] == 'e' || s[i] == 'E')) {
         i++;
@@ -356,6 +359,9 @@ class Parser {
             man = man * 10 + s[i] - '0';
             man_nd++;
           } else {
+            if (s[i] != '0') {
+              trunc = 1;
+            }
             exp10++;
           }
           i++;
@@ -1073,7 +1079,7 @@ class Parser {
       }
       default: {
         // TODO: fix the abstract.
-        pos--;
+        if (pos > 0) pos--;
         start = scan.SkipOne(data, pos, len);
         if (start < 0) goto skip_error;
         sonic_lazy_sax_check(
@@ -1097,12 +1103,13 @@ class Parser {
     }
     if (skips == 2) {
       // parse escaped strings
-      uint8_t *dst = (uint8_t *)alloc.Malloc(sn + 32);
+      uint8_t *dst = (uint8_t *)alloc.Malloc(sn + 64);
       if (sonic_unlikely(dst == nullptr)) {
         return ParseResult(kErrorNoMem, pos);
       }
       sdst = dst;
-      std::memcpy(dst, src, sn);
+      // parseStringInplace requires the closing '"' at dst[sn]
+      std::memcpy(dst, src, sn + 1);
       sn = internal::parseStringInplace<parseFlags>(dst, err);
       if (err) {
         // update the error positions
@@ -1154,9 +1161,9 @@ class Parser {
     return kErrorNone;
 
   err_invalid_char:
-    return ParseResult(kParseErrorInvalidChar, pos - 1);
+    return ParseResult(kParseErrorInvalidChar, pos > 0 ? pos - 1 : 0);
   skip_error:
-    return ParseResult(SonicError(-start), pos - 1);
+    return ParseResult(SonicError(-start), pos > 0 ? pos - 1 : 0);
 #undef sonic_lazy_sax_check
   }
 
