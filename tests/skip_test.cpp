@@ -15,7 +15,7 @@
  */
 
 #if defined(__ARM_FEATURE_SVE2) && (__ARM_FEATURE_SVE_BITS == 256)
-// Include the backend first to catch dependencies on the parser's include order.
+// Include the backend first to verify that it is self-contained.
 #include "sonic/internal/arch/sve2-256/skip.h"
 #endif
 

@@ -23,11 +23,11 @@
 #include "base.h"
 
 #define MOVE_N_CHARS(src, N) \
-    do {                     \
-        (src) += (N);        \
-        nb -= (N);           \
-        dst += (N);          \
-    } while (0)
+  do {                       \
+    (src) += (N);            \
+    nb -= (N);               \
+    dst += (N);              \
+  } while (0)
 
 namespace sonic_json {
 namespace internal {
@@ -73,7 +73,8 @@ struct StringScanWindow {
   }
 };
 
-sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v, svbool_t ptrue) {
+sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v,
+                                                       svbool_t ptrue) {
   svbool_t quote_bits = svcmpeq_n_u8(ptrue, v, (uint8_t)('"'));
   svbool_t bs_bits = svcmpeq_n_u8(ptrue, v, (uint8_t)('\\'));
   bool has_quote = svptest_any(ptrue, quote_bits);
@@ -83,8 +84,10 @@ sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v, svbool_t ptr
     svbool_t escape_bits = svcmple_n_u8(ptrue, v, (uint8_t)('\x1f'));
     svbool_t quote_prefix = svbrkb_b_z(ptrue, quote_bits);
     if (svptest_any(quote_prefix, escape_bits)) {
-      svbool_t escape_before_quote = svand_b_z(ptrue, quote_prefix, escape_bits);
-      return {static_cast<size_t>(get_first_active_index(escape_before_quote, ptrue)),
+      svbool_t escape_before_quote =
+          svand_b_z(ptrue, quote_prefix, escape_bits);
+      return {static_cast<size_t>(
+                  get_first_active_index(escape_before_quote, ptrue)),
               StringSpecialKind::Unescaped};
     }
     return {static_cast<size_t>(svcntp_b8(ptrue, quote_prefix)),
@@ -111,7 +114,8 @@ sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v, svbool_t ptr
 
     size_t special_index = get_first_active_index(special_before_quote, ptrue);
     if (svptest_any(ptrue, bs_bits) &&
-        static_cast<size_t>(get_first_active_index(bs_bits, ptrue)) == special_index) {
+        static_cast<size_t>(get_first_active_index(bs_bits, ptrue)) ==
+            special_index) {
       return {special_index, StringSpecialKind::Backslash};
     }
     return {special_index, StringSpecialKind::Unescaped};
@@ -120,15 +124,18 @@ sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v, svbool_t ptr
   svbool_t bs_prefix = svbrkb_b_z(ptrue, bs_bits);
   if (svptest_any(bs_prefix, escape_bits)) {
     svbool_t escape_before_bs = svand_b_z(ptrue, bs_prefix, escape_bits);
-    return {static_cast<size_t>(get_first_active_index(escape_before_bs, ptrue)),
-            StringSpecialKind::Unescaped};
+    return {
+        static_cast<size_t>(get_first_active_index(escape_before_bs, ptrue)),
+        StringSpecialKind::Unescaped};
   }
   return {static_cast<size_t>(svcntp_b8(ptrue, bs_prefix)),
           StringSpecialKind::Backslash};
 }
 
-sonic_force_inline StringScanWindow ScanStringWindow2Blocks(const uint8_t *src, svbool_t ptrue,
-                                                            svuint8_t &v0, svuint8_t &v1) {
+sonic_force_inline StringScanWindow ScanStringWindow2Blocks(const uint8_t *src,
+                                                            svbool_t ptrue,
+                                                            svuint8_t &v0,
+                                                            svuint8_t &v1) {
   v0 = svld1_u8(ptrue, reinterpret_cast<const uint8_t *>(src));
   StringScanBlock block = ClassifyStringBlock(v0, ptrue);
   if (block.HasSpecial()) {
@@ -145,38 +152,39 @@ sonic_force_inline StringScanWindow ScanStringWindow2Blocks(const uint8_t *src, 
 }
 
 template <SerializeFlags serializeFlags>
-sonic_force_inline char *Quote(const char *src, size_t nb, char *dst)
-{
-    constexpr bool EscapeEmoji =
-        serializeFlags & SerializeFlags::kSerializeEscapeEmoji;
-    *dst++ = '"';
-    sonic_assert(nb < (1ULL << 0x20));
-    constexpr size_t svelen = kBlockBytes;
-    svbool_t ptrue = svptrue_b8();
-    while (nb > svelen) {
-        svbool_t mask = copy_get_escaped_mask_predicate<EscapeEmoji>(ptrue, src, dst);
-        if (svptest_any(ptrue, mask)) {
-            auto cn = get_first_active_index(mask, ptrue);
-            MOVE_N_CHARS(src, cn);
-            DoEscape<serializeFlags>(src, dst, nb);
-        } else {
-            MOVE_N_CHARS(src, svelen);
-        }
+sonic_force_inline char *Quote(const char *src, size_t nb, char *dst) {
+  constexpr bool EscapeEmoji =
+      serializeFlags & SerializeFlags::kSerializeEscapeEmoji;
+  *dst++ = '"';
+  sonic_assert(nb < (1ULL << 0x20));
+  constexpr size_t svelen = kBlockBytes;
+  svbool_t ptrue = svptrue_b8();
+  while (nb > svelen) {
+    svbool_t mask =
+        copy_get_escaped_mask_predicate<EscapeEmoji>(ptrue, src, dst);
+    if (svptest_any(ptrue, mask)) {
+      auto cn = get_first_active_index(mask, ptrue);
+      MOVE_N_CHARS(src, cn);
+      DoEscape<serializeFlags>(src, dst, nb);
+    } else {
+      MOVE_N_CHARS(src, svelen);
     }
-    while (nb > 0) {
-        svbool_t predicate = svwhilelt_b8_u64(0, nb);
-        svbool_t mask = copy_get_escaped_mask_predicate<EscapeEmoji>(predicate, src, dst);
-        if (svptest_any(predicate, mask)) {
-            auto cn = get_first_active_index(mask, predicate);
-            MOVE_N_CHARS(src, cn);
-            DoEscape<serializeFlags>(src, dst, nb);
-        } else {
-            auto active_elems = svcntp_b8(predicate, predicate);
-            MOVE_N_CHARS(src, active_elems);
-        }
+  }
+  while (nb > 0) {
+    svbool_t predicate = svwhilelt_b8_u64(0, nb);
+    svbool_t mask =
+        copy_get_escaped_mask_predicate<EscapeEmoji>(predicate, src, dst);
+    if (svptest_any(predicate, mask)) {
+      auto cn = get_first_active_index(mask, predicate);
+      MOVE_N_CHARS(src, cn);
+      DoEscape<serializeFlags>(src, dst, nb);
+    } else {
+      auto active_elems = svcntp_b8(predicate, predicate);
+      MOVE_N_CHARS(src, active_elems);
     }
-    *dst++ = '"';
-    return dst;
+  }
+  *dst++ = '"';
+  return dst;
 }
 
 template <ParseFlags parseFlags = ParseFlags::kParseDefault>
@@ -214,7 +222,8 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
     }
 
     if (sonic_unlikely(first_block.kind == StringSpecialKind::Unescaped)) {
-      if constexpr ((parseFlags & ParseFlags::kParseAllowUnescapedControlChars) == 0) {
+      if constexpr ((parseFlags &
+                     ParseFlags::kParseAllowUnescapedControlChars) == 0) {
         err = kParseErrorUnEscaped;
         return 0;
       }
@@ -230,7 +239,8 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
   cont:
     uint8_t escape_char = src[1];
     if (sonic_unlikely(escape_char == 'u')) {
-      if (!common::handle_unicode_codepoint(const_cast<const uint8_t **>(&src), &dst)) {
+      if (!common::handle_unicode_codepoint(const_cast<const uint8_t **>(&src),
+                                            &dst)) {
         err = kParseErrorEscapedUnicode;
         return 0;
       }
@@ -255,7 +265,7 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
     if (!block.HasSpecial()) {
       // Both 32B blocks are clean, so copy and advance the whole 64B window.
       /* they are the same. Since they can't co-occur, it means we
-        * encountered neither. */
+       * encountered neither. */
       svst1_u8(ptrue, reinterpret_cast<uint8_t *>(dst), v0);
       svst1_u8(ptrue, reinterpret_cast<uint8_t *>(dst + kBlockBytes), v1);
       src += kScanWindowBytes;
@@ -282,7 +292,8 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
     }
 
     if (sonic_unlikely(block.kind == StringSpecialKind::Unescaped)) {
-      if constexpr ((parseFlags & ParseFlags::kParseAllowUnescapedControlChars) == 0) {
+      if constexpr ((parseFlags &
+                     ParseFlags::kParseAllowUnescapedControlChars) == 0) {
         err = kParseErrorUnEscaped;
         return 0;
       }

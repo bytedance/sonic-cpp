@@ -22,8 +22,9 @@
 
 #include <arm_neon.h>
 #include <arm_sve.h>
-#include "sonic/macro.h"
+
 #include "../common/arm_common/base.h"
+#include "sonic/macro.h"
 
 namespace sonic_json {
 namespace internal {
@@ -40,43 +41,44 @@ using sonic_json::internal::arm_common::PrefixXor;
 using sonic_json::internal::arm_common::TrailingZeroes;
 
 template <bool EscapeEmoji>
-sonic_force_inline svbool_t copy_get_escaped_mask_predicate(svbool_t pg, const char *src, char *dst)
-{
-    svuint8_t v = svld1_u8(pg, reinterpret_cast<const uint8_t *>(src));
-    svst1_u8(pg, reinterpret_cast<uint8_t *>(dst), v);
-    svbool_t m1 = svcmpeq_n_u8(pg, v, '\\');
-    svbool_t m2 = svcmpeq_n_u8(pg, v, '"');
-    svbool_t m3 = svcmplt_n_u8(pg, v, '\x20');
-    svbool_t m4 = svorr_b_z(pg, m1, m2);
-    svbool_t m5 = svorr_b_z(pg, m3, m4);
-    if constexpr (EscapeEmoji) {
-        svbool_t m_emoji = svcmpge_n_u8(pg, v, (uint8_t)0xF0);
-        m5 = svorr_b_z(pg, m5, m_emoji);
-    }
-    return m5;
+sonic_force_inline svbool_t copy_get_escaped_mask_predicate(svbool_t pg,
+                                                            const char* src,
+                                                            char* dst) {
+  svuint8_t v = svld1_u8(pg, reinterpret_cast<const uint8_t*>(src));
+  svst1_u8(pg, reinterpret_cast<uint8_t*>(dst), v);
+  svbool_t m1 = svcmpeq_n_u8(pg, v, '\\');
+  svbool_t m2 = svcmpeq_n_u8(pg, v, '"');
+  svbool_t m3 = svcmplt_n_u8(pg, v, '\x20');
+  svbool_t m4 = svorr_b_z(pg, m1, m2);
+  svbool_t m5 = svorr_b_z(pg, m3, m4);
+  if constexpr (EscapeEmoji) {
+    svbool_t m_emoji = svcmpge_n_u8(pg, v, (uint8_t)0xF0);
+    m5 = svorr_b_z(pg, m5, m_emoji);
+  }
+  return m5;
 }
 
 // The function returns the index of first (to the rigth) active elem
-sonic_force_inline int get_first_active_index(svbool_t input, svbool_t predicate)
-{
-    return svcntp_b8(predicate, svbrkb_b_z(predicate, input));
+sonic_force_inline int get_first_active_index(svbool_t input,
+                                              svbool_t predicate) {
+  return svcntp_b8(predicate, svbrkb_b_z(predicate, input));
 }
 
-sonic_force_inline int get_first_active_index(svbool_t input)
-{
-    return get_first_active_index(input, svptrue_b8());
+sonic_force_inline int get_first_active_index(svbool_t input) {
+  return get_first_active_index(input, svptrue_b8());
 }
 
-sonic_force_inline uint64_t predicate_to_bits_u64(svbool_t pred_lo, svbool_t pred_hi)
-{
-    uint64_t bits;
-    uint32_t *lo = reinterpret_cast<uint32_t *>(&bits);
-    __asm__ volatile(
-        "str %2, [%0]\n\t"
-        "str %3, [%1]"
-        : : "r"(lo), "r"(lo + 1), "Upl"(pred_lo), "Upl"(pred_hi) : "memory"
-    );
-    return bits;
+sonic_force_inline uint64_t predicate_to_bits_u64(svbool_t pred_lo,
+                                                  svbool_t pred_hi) {
+  uint64_t bits;
+  uint32_t* lo = reinterpret_cast<uint32_t*>(&bits);
+  __asm__ volatile(
+      "str %2, [%0]\n\t"
+      "str %3, [%1]"
+      :
+      : "r"(lo), "r"(lo + 1), "Upl"(pred_lo), "Upl"(pred_hi)
+      : "memory");
+  return bits;
 }
 
 template <size_t ChunkSize>
@@ -92,12 +94,12 @@ sonic_force_inline void Xmemcpy<32>(void* dst_, const void* src_,
   size_t blocks = chunks / 2;
   svbool_t ptrue = svptrue_b8();
   for (size_t i = 0; i < blocks; i++) {
-      svuint8x2_t s_input = svld2_u8(ptrue, src);
-      svst2_u8(ptrue, dst, s_input);
-      src += 64;
-      dst += 64;
+    svuint8x2_t s_input = svld2_u8(ptrue, src);
+    svst2_u8(ptrue, dst, s_input);
+    src += 64;
+    dst += 64;
   }
-  if(chunks % 2) {
+  if (chunks % 2) {
     std::memcpy(dst, src, 32);
   }
 }
@@ -110,12 +112,12 @@ sonic_force_inline void Xmemcpy<16>(void* dst_, const void* src_,
   size_t blocks = chunks / 2;
   svbool_t ptrue = svptrue_b8();
   for (size_t i = 0; i < blocks; i++) {
-      svuint8_t s_input = svld1_u8(ptrue, src);
-      svst1_u8(ptrue, dst, s_input);
-      src += 32;
-      dst += 32;
+    svuint8_t s_input = svld1_u8(ptrue, src);
+    svst1_u8(ptrue, dst, s_input);
+    src += 32;
+    dst += 32;
   }
-  if(chunks % 2) {
+  if (chunks % 2) {
     std::memcpy(dst, src, 16);
   }
 }
