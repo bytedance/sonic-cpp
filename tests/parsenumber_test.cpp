@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -334,6 +335,49 @@ TEST(ParserTest, RoundUp) {
   TestParseDouble(1.0905441441816094e+30, "1090544144181609348835077142190");
 }
 
+void TestParseDoubleBits(double num, const std::string& input) {
+  {
+    Document doc;
+    doc.Parse(input.data(), input.size());
+    EXPECT_FALSE(doc.HasParseError()) << input;
+    EXPECT_TRUE(doc.IsDouble()) << input;
+    uint64_t expect_bits, actual_bits;
+    static_assert(sizeof(double) == sizeof(uint64_t));
+    memcpy(&expect_bits, &num, sizeof(double));
+    double a = doc.GetDouble();
+    memcpy(&actual_bits, &a, sizeof(double));
+    EXPECT_EQ(expect_bits, actual_bits) << input;
+  }
+  {
+    uint64_t expect_bits, actual_bits;
+    memcpy(&expect_bits, &num, sizeof(double));
+    double a = internal::AtofNative(input.data(), input.size());
+    memcpy(&actual_bits, &a, sizeof(double));
+    EXPECT_EQ(expect_bits, actual_bits) << input;
+  }
+}
+
+TEST(ParserTest, LongMantissaWithExponent) {
+  // Integers longer than 19 digits are truncated to 19 digits on the slow
+  // path. When an explicit exponent follows, the truncated mantissa must not
+  // be treated as exact by the fast path; otherwise the result is off by
+  // 1 ULP. EXPECT_DOUBLE_EQ tolerates a 4-ULP difference, so compare bits.
+  TestParseDoubleBits(-3.2707769411490447e+19, "-32707769411490445312e0");
+  TestParseDoubleBits(1.9794616963580959e+20, "19794616963580957495e+1");
+  TestParseDoubleBits(2.6453884816999669e+36,
+                      "264538848169996678698051993472e+7");
+  TestParseDoubleBits(
+      8.3368019727581649e+58,
+      "833680197275816431386138346101649404102522117776285986458397e-1");
+  TestParseDoubleBits(-2.637588794821583e+26, "-26375887948215827999E+7");
+  TestParseDoubleBits(
+      1.2147161201801101e+61,
+      "121471612018011001563790188522981306789313383875185792679411e+2");
+  TestParseDoubleBits(
+      -5.0707170799712052e-250,
+      "-507071707997120489163576838330990277669096644300656345458938E-309");
+}
+
 TEST(ParserTest, ParseInvalidNumber) {
   TestParseInf(7, "1e+9999");
   TestParseInf(26, "-1234567890123456789e+9999");
@@ -493,6 +537,46 @@ TEST(ParserTest, ParseStringNumber_Uint64OverflowBecomesNumStr) {
   EXPECT_TRUE(doc.IsStringNumber()) << input;
   EXPECT_EQ(input, doc.GetStringView()) << input;
   EXPECT_EQ(input, doc.Dump()) << input;
+}
+
+TEST(ParserTest, LongMantissaAndExponentExactRounding) {
+  auto check_bits = [](const std::string& num) {
+    Document doc;
+    doc.Parse(num);
+    ASSERT_FALSE(doc.HasParseError()) << "failed to parse: " << num;
+    ASSERT_TRUE(doc.IsDouble()) << "expected double for: " << num;
+
+    char* end = nullptr;
+    double ref = std::strtod(num.c_str(), &end);
+    ASSERT_EQ(end, num.c_str() + num.size());
+
+    double got = doc.GetDouble();
+    uint64_t got_bits = 0;
+    uint64_t ref_bits = 0;
+    std::memcpy(&got_bits, &got, sizeof(got_bits));
+    std::memcpy(&ref_bits, &ref, sizeof(ref_bits));
+    EXPECT_EQ(got_bits, ref_bits) << "num=" << num;
+  };
+
+  // >19 integer digits followed by exponent without a decimal point:
+  // truncated non-zero digits must mark trunc=1 to avoid 1-ULP error.
+  check_bits("4513571237121303801707e54");
+  check_bits("-4513571237121303801707e54");
+  check_bits("-1511651952061554715487e-134");
+  check_bits("-780878886302881463213626e243");
+  check_bits("-883658796496391954266e-164");
+  check_bits("-89313660545615348694359e209");
+
+  // >DECIMAL_MAX_DNUM (800) integer digits must preserve decimal point offset.
+  check_bits("1" + std::string(800, '0') + "e-800");
+  check_bits("1" + std::string(1000, '0') + "e-1000");
+  check_bits("1" + std::string(1000, '0') + ".0e-1000");
+  check_bits("0." + std::string(1000, '0') + "1e1000");
+
+  // Long all-zero fractional parts must not pass mantissa=0 to clz().
+  check_bits("0.0000000000000000000000000");
+  check_bits("-0.0000000000000000000000000");
+  check_bits("0." + std::string(100, '0'));
 }
 
 }  // namespace

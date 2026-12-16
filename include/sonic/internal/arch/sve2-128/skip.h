@@ -149,8 +149,10 @@ sonic_force_inline bool skip_container_sve(const uint8_t *data, size_t &pos,
     }
     pos += 64;
   }
-  uint8_t buf[64] = {0};
-  std::memcpy(buf, data + pos, len - pos);
+  uint8_t buf[64];
+  if (!common::CopyContainerTail(data, pos, len, buf)) {
+    return false;
+  }
   p = buf;
   T v(p);
   uint32_t counts = count_chars(v.chunks[0], tokens);

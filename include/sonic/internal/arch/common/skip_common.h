@@ -16,11 +16,43 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
 #include "sonic/macro.h"
 
 namespace sonic_json {
 namespace internal {
 namespace common {
+
+// The caller has already consumed all full 64-byte blocks.
+sonic_force_inline bool CopyContainerTail(const uint8_t *data, size_t pos,
+                                          size_t len, uint8_t (&buf)[64]) {
+  if (pos >= len) {
+    return false;
+  }
+  std::memset(buf, 0, sizeof(buf));
+  std::memcpy(buf, data + pos, len - pos);
+  return true;
+}
+
+// pos points immediately after the first escape pair.
+sonic_force_inline bool SkipConsecutiveEscapes(const uint8_t *data, size_t &pos,
+                                               size_t len) {
+  if (pos >= len) {
+    pos = len;
+    return false;
+  }
+  while (pos < len && data[pos] == '\\') {
+    pos += 2;
+    if (pos >= len) {
+      pos = len;
+      return false;
+    }
+  }
+  return true;
+}
 
 static sonic_force_inline bool EqBytes4(const uint8_t *src, uint32_t target) {
   uint32_t val;

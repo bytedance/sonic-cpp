@@ -199,4 +199,45 @@ TEST(JsonTuple, malformed) {
   EXPECT_EQ(result, expected2);
 }
 
+TEST(JsonTuple, malformed2) {
+  // Tail of input is exactly an unmatched backslash, block-aligned to 32 bytes.
+  // This exercises the SkipString pos-overshoot path on the skipped value.
+  std::string r0 = "{\"a\":\"1\",\"bad\":\"" + std::string(31, 'x') + "\\";
+  std::string r1 = "{\"next\":1}";
+  std::string arena = r0 + r1;
+  std::string_view sv(arena.data(), r0.size());
+
+  std::vector<std::string_view> keys = {"a", "missing"};
+  std::vector<std::optional<std::string>> expected_legacy = {"1", std::nullopt};
+  std::vector<std::optional<std::string>> expected_all_null = {std::nullopt,
+                                                               std::nullopt};
+
+  auto result = JsonTupleWithCodeGen<kSerializeJavaStyleFlag>(sv, keys, true);
+  EXPECT_EQ(result, expected_legacy);
+
+  result = JsonTupleWithCodeGen<kSerializeJavaStyleFlag>(sv, keys, false);
+  EXPECT_EQ(result, expected_all_null);
+}
+
+TEST(JsonTuple, malformed3_escapedTailTruncated) {
+  // Unclosed string whose trailing continuous backslashes cross the SIMD
+  // block boundary and leave zero bytes remaining for the final escape target.
+  // This hits the second `if (pos >= len)` branch in the scalar fallback of
+  // SkipString on all architectures.
+  std::string json =
+      "{\"a\":\"1\",\"bad\":\"" + std::string(14, 'x') + "\\\\\\";
+  std::string_view sv(json.data(), json.size());
+
+  std::vector<std::string_view> keys = {"a", "missing"};
+  std::vector<std::optional<std::string>> expected_legacy = {"1", std::nullopt};
+  std::vector<std::optional<std::string>> expected_all_null = {std::nullopt,
+                                                               std::nullopt};
+
+  auto result = JsonTupleWithCodeGen<kSerializeJavaStyleFlag>(sv, keys, true);
+  EXPECT_EQ(result, expected_legacy);
+
+  result = JsonTupleWithCodeGen<kSerializeJavaStyleFlag>(sv, keys, false);
+  EXPECT_EQ(result, expected_all_null);
+}
+
 }  // namespace

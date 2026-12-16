@@ -96,6 +96,9 @@ sonic_force_inline int SkipString(const uint8_t *data, size_t &pos,
 
   // skip the possible prev escaped quote
   if (prev_escaped) {
+    if (pos >= len) {
+      return kUnclosed;
+    }
     pos++;
   }
 
@@ -150,8 +153,10 @@ sonic_force_inline bool SkipContainer(const uint8_t *data, size_t &pos,
     SKIP_LOOP();
     pos += 64;
   }
-  uint8_t buf[64] = {0};
-  std::memcpy(buf, data + pos, len - pos);
+  uint8_t buf[64];
+  if (!common::CopyContainerTail(data, pos, len, buf)) {
+    return false;
+  }
   p = buf;
   SKIP_LOOP();
 #undef SKIP_LOOP
@@ -203,7 +208,10 @@ sonic_force_inline uint8_t skip_space_safe(const uint8_t *data, size_t &pos,
                                            size_t len,
                                            size_t &nonspace_bits_end,
                                            uint64_t &nonspace_bits) {
-  if (pos + 64 + 2 > len) {
+  if (len < 66 || pos > len - 66) {
+    if (pos >= len) {
+      return 0;
+    }
     goto tail;
   }
   // fast path for single space

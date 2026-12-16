@@ -19,7 +19,6 @@
 #pragma once
 
 #include <cstdint>
-#include <cstring>
 
 #include "../common/skip_common.h"
 #include "../common/unicode_common.h"
@@ -84,13 +83,9 @@ sonic_force_inline int SkipString(const uint8_t *data, size_t &pos,
 
     if (svptest_any(ptrue, bs_bits)) {
       ret = kEscaped;
-      pos += svcntp_b8(bs_first_bits, bs_first_bits) + 0x2;
-      while (pos < len) {
-        if (data[pos] == '\\') {
-          pos += 0x2;
-        } else {
-          break;
-        }
+      pos += svcntp_b8(bs_first_bits, bs_first_bits) + 2;
+      if (!common::SkipConsecutiveEscapes(data, pos, len)) {
+        return kUnclosed;
       }
     } else {
       pos += kBlockBytes;
@@ -113,13 +108,9 @@ sonic_force_inline int SkipString(const uint8_t *data, size_t &pos,
 
     if (svptest_any(predicate, bs_bits)) {
       ret = kEscaped;
-      pos += svcntp_b8(bs_first_bits, bs_first_bits) + 0x2;
-      while (pos < len) {
-        if (data[pos] == '\\') {
-          pos += 0x2;
-        } else {
-          break;
-        }
+      pos += svcntp_b8(bs_first_bits, bs_first_bits) + 2;
+      if (!common::SkipConsecutiveEscapes(data, pos, len)) {
+        return kUnclosed;
       }
     } else {
       pos += svcntp_b8(predicate, predicate);
@@ -180,8 +171,10 @@ sonic_force_inline bool skip_container(const uint8_t *data, size_t &pos,
 
     pos += 64;
   }
-  uint8_t buf[64] = {0};
-  std::memcpy(buf, data + pos, len - pos);
+  uint8_t buf[64];
+  if (!common::CopyContainerTail(data, pos, len, buf)) {
+    return false;
+  }
   p = buf;
 
   instring = GetStringBits<T>(p, prev_instring, prev_escaped);
@@ -261,6 +254,9 @@ sonic_force_inline uint8_t skip_space(const uint8_t *data, size_t &pos,
 
 sonic_force_inline uint8_t skip_space_safe(const uint8_t *data, size_t &pos,
                                            size_t len, size_t &, uint64_t &) {
+  if (pos >= len) {
+    return 0;
+  }
   while (pos < len && IsSpace(data[pos++]))
     ;
   // if not found, still return the space chars

@@ -925,4 +925,53 @@ TYPED_TEST(NodeTest, SourceAllocator) {
   EXPECT_TRUE(c.GetStringView() == a.GetStringView());
 }
 
+TYPED_TEST(DNodeTest, ObjectEqualityWithDuplicateKeys) {
+  using NodeType = TypeParam;
+  using Allocator = typename NodeType::alloc_type;
+  Allocator alloc;
+
+  NodeType obj1(kObject);
+  obj1.AddMember("a", NodeType(1), alloc);
+  obj1.AddMember("a", NodeType(2), alloc);
+  obj1.AddMember("b", NodeType(3), alloc);
+  EXPECT_TRUE(obj1 == obj1);
+
+  NodeType copy;
+  copy.CopyFrom(obj1, alloc);
+  EXPECT_TRUE(copy == obj1);
+  EXPECT_TRUE(obj1 == copy);
+
+  NodeType reordered(kObject);
+  reordered.AddMember("b", NodeType(3), alloc);
+  reordered.AddMember("a", NodeType(2), alloc);
+  reordered.AddMember("a", NodeType(1), alloc);
+  EXPECT_TRUE(obj1 == reordered);
+  EXPECT_TRUE(reordered == obj1);
+
+  NodeType diff(kObject);
+  diff.AddMember("a", NodeType(1), alloc);
+  diff.AddMember("a", NodeType(1), alloc);
+  diff.AddMember("b", NodeType(3), alloc);
+  EXPECT_FALSE(obj1 == diff);
+  EXPECT_FALSE(diff == obj1);
+
+  NodeType large1(kObject);
+  NodeType large2(kObject);
+  NodeType large_diff(kObject);
+  for (int i = 0; i < 70; ++i) {
+    std::string k = "k" + std::to_string(i % 40);
+    large1.AddMember(StringView(k), NodeType(i), alloc);
+    large_diff.AddMember(StringView(k), NodeType(i == 69 ? 999 : i), alloc);
+  }
+  for (int i = 69; i >= 0; --i) {
+    std::string k = "k" + std::to_string(i % 40);
+    large2.AddMember(StringView(k), NodeType(i), alloc);
+  }
+  EXPECT_TRUE(large1 == large1);
+  EXPECT_TRUE(large1 == large2);
+  EXPECT_TRUE(large2 == large1);
+  EXPECT_FALSE(large1 == large_diff);
+  EXPECT_FALSE(large_diff == large1);
+}
+
 }  // namespace

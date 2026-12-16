@@ -798,7 +798,7 @@ static sonic_force_inline void MulU64(uint64_t x, uint64_t y, uint64_t &hi,
  */
 static sonic_force_inline bool AtofEiselLemire64(uint64_t mant, int exp10,
                                                  int sgn, double *val) {
-  if (exp10 < -348 || exp10 > 347) {
+  if (mant == 0 || exp10 < -348 || exp10 > 347) {
     return false;
   }
 
@@ -1007,10 +1007,13 @@ static sonic_force_inline void SetDecimal(Decimal *d, const char *s, int len) {
   }
 
   int saw_dot = 0;
+  int int_digits = 0;
   for (; i < len; i++) {
     if ('0' <= s[i] && s[i] <= '9') {
       if (s[i] == '0' && d->nd == 0) {  // ignore leading zeros
-        d->dp--;
+        if (saw_dot) {
+          d->dp--;
+        }
         continue;
       }
       if (d->nd < DECIMAL_MAX_DNUM) {
@@ -1020,9 +1023,12 @@ static sonic_force_inline void SetDecimal(Decimal *d, const char *s, int len) {
         /* truncate the remaining digits */
         d->trunc = 1;
       }
+      if (!saw_dot) {
+        int_digits++;
+      }
     } else if (s[i] == '.') {
       saw_dot = 1;
-      d->dp = d->nd;
+      d->dp = int_digits;
     } else {
       break;
     }
@@ -1030,7 +1036,7 @@ static sonic_force_inline void SetDecimal(Decimal *d, const char *s, int len) {
 
   /* integer */
   if (saw_dot == 0) {
-    d->dp = d->nd;
+    d->dp = int_digits;
   }
 
   /* exponent */

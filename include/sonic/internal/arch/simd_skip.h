@@ -170,7 +170,7 @@ class SkipScanner {
     // has escaped char
     if (status == 2) {
       // parse escaped key
-      kbuf.resize(slen + 32);
+      kbuf.resize(slen + 64);
       uint8_t *nsrc = &kbuf[0];
 
       // parseStringInplace need `"` as the end
@@ -203,7 +203,7 @@ class SkipScanner {
     // has escaped char
     if (status == 2) {
       // parse escaped key
-      kbuf.resize(slen + 32);
+      kbuf.resize(slen + 64);
       uint8_t *nsrc = &kbuf[0];
 
       // parseStringInplace need `"` as the end
@@ -309,12 +309,12 @@ class SkipScanner {
     }
 
   err_mismatch_type:
-    pos -= 1;
+    if (pos > 0) pos -= 1;
     return -kParseErrorMismatchType;
   err_unknown_key:
     return -kParseErrorUnknownObjKey;
   err_invalid_char:
-    pos -= 1;
+    if (pos > 0) pos -= 1;
     return -kParseErrorInvalidChar;
   }
 
@@ -445,6 +445,7 @@ class SkipScanner2 {
         c = advance();
       } else if (c != '}') {
         setError(SonicError::kParseErrorInvalidChar);
+        return false;
       }
     }
 
@@ -486,7 +487,9 @@ class SkipScanner2 {
         break;
       }
 
-      RETURN_FALSE_IF_PARSE_ERROR(skipOne());
+      if (skipOne() != SonicError::kErrorNone) {
+        return -1;
+      }
 
       // get the next key
       c = advance();
@@ -494,6 +497,7 @@ class SkipScanner2 {
         c = advance();
       } else if (c != '}') {
         setError(SonicError::kParseErrorInvalidChar);
+        return -1;
       }
     }
 
@@ -712,6 +716,9 @@ class SkipScanner2 {
 
     while (peek() != '}' && todo > 0) {
       int keyMatchIndex = advanceKeys(keys);
+      if (error_ != SonicError::kErrorNone) {
+        return false;
+      }
       if (keyMatchIndex != -1) {
         todo--;
         JsonValueType type =
@@ -959,15 +966,21 @@ class SkipScanner2 {
       }
 
       if (found) {
-        // if not null
-        if (peek() != 'n') {
-          return getJsonPath<style, serializeFlags>(
-              path, index + 1, jsonGenerator, jsonGeneratorFactory);
-        } else {
+        // A null value only has to be skipped when the path continues past it,
+        // because nothing can be selected out of null. When the key is the last
+        // step, null is the result the caller asked for, so recurse and let the
+        // path_is_nil branch emit it -- exactly what the array element path
+        // already does for e.g. "$[0]" over "[null]".
+        // Under FLATTEN/QUOTE this call is collecting wildcard results, where
+        // nulls are deliberately dropped (see JsonPath.WildcardFiltersNull),
+        // so the skip must stay unconditional there.
+        if (peek() == 'n' && (style != RAW || index + 1 < path.size())) {
           // skip null
           RETURN_FALSE_IF_PARSE_ERROR(skipOne());
           return false;
         }
+        return getJsonPath<style, serializeFlags>(
+            path, index + 1, jsonGenerator, jsonGeneratorFactory);
       }
       return false;
     }
