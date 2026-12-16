@@ -36,7 +36,7 @@ namespace sve2_256 {
 constexpr size_t kScanWindowBytes = kBlockBytes * 2;
 
 enum class StringSpecialKind : uint8_t {
-  None = 0,
+  kSonicNone = 0,
   Quote,
   Unescaped,
   Backslash,
@@ -47,7 +47,7 @@ struct StringScanBlock {
   StringSpecialKind kind;
 
   sonic_force_inline bool HasSpecial() const {
-    return kind != StringSpecialKind::None;
+    return kind != StringSpecialKind::kSonicNone;
   }
 
   sonic_force_inline svbool_t Prefix() const {
@@ -61,7 +61,7 @@ struct StringScanWindow {
   bool second;
 
   sonic_force_inline bool HasSpecial() const {
-    return kind != StringSpecialKind::None;
+    return kind != StringSpecialKind::kSonicNone;
   }
 
   sonic_force_inline size_t LocalIndex(size_t block_len) const {
@@ -97,7 +97,7 @@ sonic_force_inline StringScanBlock ClassifyStringBlock(svuint8_t v,
   svbool_t escape_bits = svcmple_n_u8(ptrue, v, (uint8_t)('\x1f'));
   if (!has_quote && !has_bs) {
     if (!svptest_any(ptrue, escape_bits)) {
-      return {0, StringSpecialKind::None};
+      return {0, StringSpecialKind::kSonicNone};
     }
     return {static_cast<size_t>(get_first_active_index(escape_bits, ptrue)),
             StringSpecialKind::Unescaped};
@@ -147,8 +147,7 @@ sonic_force_inline StringScanWindow ScanStringWindow2Blocks(const uint8_t *src,
   if (block.HasSpecial()) {
     return {kBlockBytes + block.index, block.kind, true};
   }
-  // None means both fixed-size blocks are clean.
-  return {0, StringSpecialKind::None, false};
+  return {0, StringSpecialKind::kSonicNone, false};
 }
 
 template <SerializeFlags serializeFlags>
@@ -224,6 +223,7 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
     if (sonic_unlikely(first_block.kind == StringSpecialKind::Unescaped)) {
       if constexpr ((parseFlags &
                      ParseFlags::kParseAllowUnescapedControlChars) == 0) {
+        src += first_block.index;
         err = kParseErrorUnEscaped;
         return 0;
       }
@@ -294,6 +294,7 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
     if (sonic_unlikely(block.kind == StringSpecialKind::Unescaped)) {
       if constexpr ((parseFlags &
                      ParseFlags::kParseAllowUnescapedControlChars) == 0) {
+        src += block.LocalIndex(svelen);
         err = kParseErrorUnEscaped;
         return 0;
       }

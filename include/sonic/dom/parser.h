@@ -82,6 +82,7 @@ class Parser {
   template <typename LazySAX>
   sonic_force_inline ParseResult ParseLazy(const uint8_t *data, size_t len,
                                            LazySAX &sax) {
+    reset();
     return parseLazyImpl(data, len, sax);
   }
 
@@ -1173,6 +1174,7 @@ class Parser {
     pos_ = 0;
     err_ = kErrorNone;
     len_ = 0;
+    scan = internal::SkipScanner{};
   }
   constexpr static size_t kJsonPaddingSize = SONICJSON_PADDING;
 
