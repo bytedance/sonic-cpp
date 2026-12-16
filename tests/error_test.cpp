@@ -35,7 +35,6 @@ TEST(Errors, Parse) {
   std::cout << ErrorMsg(err) << std::endl;
 }
 
-#if defined(SONIC_STATIC_DISPATCH) && defined(SONIC_HAVE_SVE2_256)
 TEST(Errors, UnescapedControlCharacterOffset) {
   for (const char* prefix : {"\"", "\"\\n"}) {
     for (size_t count : {16u, 17u, 32u, 33u, 63u, 64u, 65u}) {
@@ -49,7 +48,6 @@ TEST(Errors, UnescapedControlCharacterOffset) {
     }
   }
 }
-#endif
 
 TEST(Errors, Serialize) {
   Document dom;
