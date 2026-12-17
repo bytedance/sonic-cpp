@@ -22,13 +22,6 @@
 #include "../common/unicode_common.h"
 #include "base.h"
 
-#define MOVE_N_CHARS(src, N) \
-  do {                       \
-    (src) += (N);            \
-    nb -= (N);               \
-    dst += (N);              \
-  } while (0)
-
 namespace sonic_json {
 namespace internal {
 namespace sve2_256 {
@@ -150,6 +143,13 @@ sonic_force_inline StringScanWindow ScanStringWindow2Blocks(const uint8_t *src,
   return {0, StringSpecialKind::kSonicNone, false};
 }
 
+#define SONIC_MOVE_N_CHARS(src, N) \
+  do {                             \
+    (src) += (N);                  \
+    nb -= (N);                     \
+    dst += (N);                    \
+  } while (0)
+
 template <SerializeFlags serializeFlags>
 sonic_force_inline char *Quote(const char *src, size_t nb, char *dst) {
   constexpr bool EscapeEmoji =
@@ -163,10 +163,10 @@ sonic_force_inline char *Quote(const char *src, size_t nb, char *dst) {
         copy_get_escaped_mask_predicate<EscapeEmoji>(ptrue, src, dst);
     if (svptest_any(ptrue, mask)) {
       auto cn = get_first_active_index(mask, ptrue);
-      MOVE_N_CHARS(src, cn);
+      SONIC_MOVE_N_CHARS(src, cn);
       DoEscape<serializeFlags>(src, dst, nb);
     } else {
-      MOVE_N_CHARS(src, svelen);
+      SONIC_MOVE_N_CHARS(src, svelen);
     }
   }
   while (nb > 0) {
@@ -175,16 +175,18 @@ sonic_force_inline char *Quote(const char *src, size_t nb, char *dst) {
         copy_get_escaped_mask_predicate<EscapeEmoji>(predicate, src, dst);
     if (svptest_any(predicate, mask)) {
       auto cn = get_first_active_index(mask, predicate);
-      MOVE_N_CHARS(src, cn);
+      SONIC_MOVE_N_CHARS(src, cn);
       DoEscape<serializeFlags>(src, dst, nb);
     } else {
       auto active_elems = svcntp_b8(predicate, predicate);
-      MOVE_N_CHARS(src, active_elems);
+      SONIC_MOVE_N_CHARS(src, active_elems);
     }
   }
   *dst++ = '"';
   return dst;
 }
+
+#undef SONIC_MOVE_N_CHARS
 
 template <ParseFlags parseFlags = ParseFlags::kParseDefault>
 sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
@@ -315,5 +317,3 @@ sonic_force_inline size_t parseStringInplace(uint8_t *&src, SonicError &err) {
 }  // namespace sve2_256
 }  // namespace internal
 }  // namespace sonic_json
-
-#undef MOVE_N_CHARS

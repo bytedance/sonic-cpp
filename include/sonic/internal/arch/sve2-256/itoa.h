@@ -25,8 +25,8 @@ namespace sonic_json {
 namespace internal {
 namespace sve2_256 {
 
-#define UTO8_FACTOR 10000
-#define UTO16_FACTOR 100000000
+constexpr uint32_t kUtoa8Factor = 10000;
+constexpr uint32_t kUtoa16Factor = 100000000;
 
 sonic_force_inline svuint16_t utoa_8_helper(uint16_t num1, uint16_t num2) {
   svbool_t ptrue_32 = svptrue_b32();
@@ -45,7 +45,7 @@ sonic_force_inline svuint16_t utoa_8_helper(uint16_t num1, uint16_t num2) {
 
 sonic_force_inline svuint16_t utoa_sve(uint32_t num) {
   svbool_t ptrue_16 = svptrue_b16();
-  svuint16_t help_vec = utoa_8_helper(num / UTO8_FACTOR, num % UTO8_FACTOR);
+  svuint16_t help_vec = utoa_8_helper(num / kUtoa8Factor, num % kUtoa8Factor);
   svuint16_t v10 = svuzp2_u16(help_vec, svdup_n_u16(0));
   svuint16_t v11 = svmul_n_u16_x(ptrue_16, v10, 0xa);
   svuint16_t v12 = svreinterpret_u16_u64(
@@ -81,8 +81,8 @@ sonic_force_inline svuint16_t utoa_helper16(uint16_t num1, uint16_t num2,
 
 sonic_force_inline svuint16_t utoa_sve16(uint32_t num1, uint32_t num2) {
   svbool_t ptrue_16 = svptrue_b16();
-  svuint16_t help_vec = utoa_helper16(num1 / UTO8_FACTOR, num1 % UTO8_FACTOR,
-                                      num2 / UTO8_FACTOR, num2 % UTO8_FACTOR);
+  svuint16_t help_vec = utoa_helper16(num1 / kUtoa8Factor, num1 % kUtoa8Factor,
+                                      num2 / kUtoa8Factor, num2 % kUtoa8Factor);
   svuint16_t v11 = svmul_n_u16_x(ptrue_16, help_vec, 0xa);
   svuint16_t v12 = svreinterpret_u16_u64(
       svlsl_n_u64_x(svptrue_b64(), svreinterpret_u64_u16(v11), 0x10));
@@ -102,8 +102,8 @@ static sonic_force_inline char *Utoa_8(uint32_t val, char *out) {
 
 static sonic_force_inline char *Utoa_16(uint64_t val, char *out) {
   /* remaining digits */
-  svuint16_t v0 = utoa_sve16((uint32_t)(val / UTO16_FACTOR),
-                             (uint32_t)(val % UTO16_FACTOR));
+  svuint16_t v0 = utoa_sve16((uint32_t)(val / kUtoa16Factor),
+                             (uint32_t)(val % kUtoa16Factor));
   svuint16_t v3 = svadd_u16_x(svptrue_b16(), v0, svdup_n_u16((uint16_t)('0')));
   svuint8_t v4 = svuzp1_u8(svreinterpret_u8_u16(v3), svdup_n_u8(0));
   svst1_u8(svptrue_pat_b8(SV_VL16), (uint8_t *)out, v4);

@@ -27,10 +27,6 @@
 
 #include <cstdint>
 
-#define STR2INT_LOWEST_VALUE_MUL_FACTOR 10
-#define STR2INT_HUNDRED_MUL_FACTOR 100
-#define STR2INT_THOUSAND_MUL_FACTOR 1000
-
 namespace sonic_json {
 namespace internal {
 namespace sve2_256 {
@@ -54,6 +50,10 @@ sonic_force_inline uint64_t dot_simd_str2int(uint64_t *scale,
 }
 
 sonic_force_inline uint64_t simd_str2int(const char *c, int &man_nd) {
+  constexpr int kTens = 10;
+  constexpr int kHundreds = 100;
+  constexpr int kThousands = 1000;
+
   svbool_t pgAll = svptrue_pat_b16(SV_VL16);
   svuint16_t data =
       svld1sb_u16(pgAll, reinterpret_cast<const signed char *>(&c[0]));
@@ -69,12 +69,11 @@ sonic_force_inline uint64_t simd_str2int(const char *c, int &man_nd) {
     case 1:
       return svlasta_u16(svpfalse_b(), data);
     case 0X2:
-      return svlasta_u16(svpfalse_b(), data) * STR2INT_LOWEST_VALUE_MUL_FACTOR +
+      return svlasta_u16(svpfalse_b(), data) * kTens +
              svlasta_u16(svptrue_pat_b16(SV_VL1), data);
     case 0X3:
-      return svlasta_u16(svpfalse_b(), data) * STR2INT_HUNDRED_MUL_FACTOR +
-             svlasta_u16(svptrue_pat_b16(SV_VL1), data) *
-                 STR2INT_LOWEST_VALUE_MUL_FACTOR +
+      return svlasta_u16(svpfalse_b(), data) * kHundreds +
+             svlasta_u16(svptrue_pat_b16(SV_VL1), data) * kTens +
              svlasta_u16(svptrue_pat_b16(SV_VL2), data);
     case 0x4: {
       static uint16_t mulFactor[4] = {1000, 100, 10, 1};
@@ -105,27 +104,25 @@ sonic_force_inline uint64_t simd_str2int(const char *c, int &man_nd) {
                                       1000,     100,     10,     1};
       uint64_t low_value = low_half_simd_str2int(data, mulFactor);
       return (uint64_t)svlastb_u16(svwhilelt_b16_u32(0, 0x9), data) +
-             (uint64_t)low_value * STR2INT_LOWEST_VALUE_MUL_FACTOR;
+             (uint64_t)low_value * kTens;
     }
     case 0xa: {
       static uint32_t mulFactor[8] = {10000000, 1000000, 100000, 10000,
                                       1000,     100,     10,     1};
       uint64_t low_value = low_half_simd_str2int(data, mulFactor);
       return (uint64_t)svlasta_u16(svwhilelt_b16_u32(0, 0x9), data) +
-             (uint64_t)svlastb_u16(svwhilelt_b16_u32(0, 0x9), data) *
-                 STR2INT_LOWEST_VALUE_MUL_FACTOR +
-             low_value * STR2INT_HUNDRED_MUL_FACTOR;
+             (uint64_t)svlastb_u16(svwhilelt_b16_u32(0, 0x9), data) * kTens +
+             low_value * kHundreds;
     }
     case 0xb: {
       static uint32_t mulFactor[8] = {10000000, 1000000, 100000, 10000,
                                       1000,     100,     10,     1};
       uint64_t low_value = low_half_simd_str2int(data, mulFactor);
       return (uint64_t)svlasta_u16(svwhilelt_b16_u32(0, 0xa), data) +
-             (uint64_t)svlasta_u16(svwhilelt_b16_u32(0, 0x9), data) *
-                 STR2INT_LOWEST_VALUE_MUL_FACTOR +
+             (uint64_t)svlasta_u16(svwhilelt_b16_u32(0, 0x9), data) * kTens +
              (uint64_t)svlastb_u16(svwhilelt_b16_u32(0, 0x9), data) *
-                 STR2INT_HUNDRED_MUL_FACTOR +
-             low_value * STR2INT_THOUSAND_MUL_FACTOR;
+                 kHundreds +
+             low_value * kThousands;
     }
     case 0xc: {
       static uint16_t mulFactor[16] = {1000, 100, 10, 1, 1000, 100, 10, 1,
