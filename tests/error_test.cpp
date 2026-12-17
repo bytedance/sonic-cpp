@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <string>
 
 #include "sonic/sonic.h"
 
@@ -32,6 +33,20 @@ TEST(Errors, Parse) {
   EXPECT_EQ(err, kParseErrorEscapedFormat);
   EXPECT_EQ(dom.GetErrorOffset(), 6);
   std::cout << ErrorMsg(err) << std::endl;
+}
+
+TEST(Errors, UnescapedControlCharacterOffset) {
+  for (const char* prefix : {"\"", "\"\\n"}) {
+    for (size_t count : {16u, 17u, 32u, 33u, 63u, 64u, 65u}) {
+      std::string json = prefix + std::string(count, 'a');
+      const size_t tab_offset = json.size();
+      json += "\t\"";
+      Document doc;
+      doc.Parse(json.data(), json.size());
+      ASSERT_EQ(doc.GetParseError(), kParseErrorUnEscaped);
+      EXPECT_EQ(doc.GetErrorOffset(), tab_offset) << json;
+    }
+  }
 }
 
 TEST(Errors, Serialize) {

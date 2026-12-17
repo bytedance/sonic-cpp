@@ -10,6 +10,7 @@ sse_copts = ['-msse', '-msse2', '-msse4.1', '-msse4.2','-mpclmul']
 arm_copts = ['-march=armv8-a']
 apple_silicon_copts = [ '-mcpu=apple-m1' ]
 sve2_copts = ['-march=armv8-a+sve2', '-msve-vector-bits=128']
+sve2_256_copts = ['-march=armv8-a+sve2', '-msve-vector-bits=256']
 riscv64_copts = ['-march=rv64gc']
 riscv64_zbb_copts = ['-march=rv64gc_zbb']
 default_copts = ['-march=native']
@@ -32,6 +33,12 @@ string_flag(
     name = "sonic_arch",
     build_setting_default = "default",
     values = ["default", "haswell", "westmere", "arm", "sve2", "riscv64", "riscv64_zbb"],
+)
+
+string_flag(
+    name = "sve_vector_bits",
+    build_setting_default = "128",
+    values = ["128", "256"],
 )
 
 string_flag(
@@ -61,6 +68,14 @@ config_setting(
 config_setting(
     name = "sve2_build",
     flag_values = {":sonic_arch": "sve2"},
+)
+
+config_setting(
+    name = "sve2_256_build",
+    flag_values = {
+        ":sonic_arch": "sve2",
+        ":sve_vector_bits": "256",
+    },
 )
 
 config_setting(
@@ -112,6 +127,7 @@ config_setting(
 
 auto_arch_copts = select({
     "arm_build": arm_copts,
+    "sve2_256_build": sve2_256_copts,
     "sve2_build": sve2_copts,
     "sse_build": sse_copts,
     "avx2_build": avx2_copts,

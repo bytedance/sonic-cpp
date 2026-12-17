@@ -1,7 +1,8 @@
 // Copyright 2022 ByteDance Inc.
 // Unit test for StringBlock::Find control character handling
 
-#if defined(__aarch64__) && defined(__ARM_FEATURE_SVE2)
+#if defined(__aarch64__) && defined(__ARM_FEATURE_SVE2) && \
+    (__ARM_FEATURE_SVE_BITS == 128)
 #include <gtest/gtest.h>
 
 #include "sonic/internal/arch/sve2-128/unicode.h"
@@ -72,4 +73,4 @@ TEST(StringBlockTest, IgnoresHighBitCharacters) {
   EXPECT_EQ(block.quote_index, 16u);
   EXPECT_EQ(block.bs_index, 16u);
 }
-#endif  // defined(__aarch64__) && defined(__ARM_FEATURE_SVE2)
+#endif  // defined(__aarch64__) && defined(__ARM_FEATURE_SVE2) && 128-bit SVE

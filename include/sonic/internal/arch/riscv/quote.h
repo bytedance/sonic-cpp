@@ -168,6 +168,7 @@ sonic_force_inline size_t parseStringInplace(uint8_t*& src, SonicError& err) {
     }
     if constexpr (!kAllowUnescapedControlChars) {
       if (block.HasUnescaped()) {
+        src += TrailingZeroes(block.unescaped_bits) >> 2;
         err = kParseErrorUnEscaped;
         return 0;
       }
@@ -220,6 +221,7 @@ sonic_force_inline size_t parseStringInplace(uint8_t*& src, SonicError& err) {
     }
     if constexpr (!kAllowUnescapedControlChars) {
       if (block.HasUnescaped()) {
+        src += TrailingZeroes(block.unescaped_bits) >> 2;
         err = kParseErrorUnEscaped;
         return 0;
       }

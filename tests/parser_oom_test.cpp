@@ -349,6 +349,23 @@ static std::vector<char> pad_json_for_parser(const char* json, size_t len) {
   return buf;
 }
 
+TEST(Parser, ReuseClearsWhitespaceCache) {
+  struct UintSAX : RejectingSAX {
+    uint64_t value = 0;
+    bool Uint(uint64_t n) {
+      value = n;
+      return true;
+    }
+  } sax;
+  auto first = pad_json_for_parser("   1", 4);
+  auto second = pad_json_for_parser("  42", 4);
+  Parser<> parser;
+  ASSERT_EQ(parser.Parse(first.data(), 4, sax).Error(), kErrorNone);
+  ASSERT_EQ(sax.value, 1u);
+  ASSERT_EQ(parser.Parse(second.data(), 4, sax).Error(), kErrorNone);
+  EXPECT_EQ(sax.value, 42u);
+}
+
 TEST(Parser, StartArrayFalseAbortsParse) {
   const char* json = "[1,2,3]";
   auto buf = pad_json_for_parser(json, std::strlen(json));
@@ -611,6 +628,18 @@ TEST(ParseLazy, AcceptAllStillCompletesCleanly) {
   auto buf = pad_json_bytes(j, std::strlen(j));
   auto r = p.ParseLazy(buf.data(), std::strlen(j), sax);
   EXPECT_EQ(r.Error(), kErrorNone);
+}
+
+TEST(ParseLazy, ReuseClearsWhitespaceCache) {
+  AcceptAllLazySax sax;
+  Parser<> parser;
+  for (std::string input : {"   []", "  []"}) {
+    // Leave enough trailing space for SkipSpaceSafe to scan a full block.
+    input.resize(66, ' ');
+    auto buf = pad_json_bytes(input.data(), input.size());
+    EXPECT_EQ(parser.ParseLazy(buf.data(), input.size(), sax).Error(),
+              kErrorNone);
+  }
 }
 
 struct StringKeyCountingSAX {
